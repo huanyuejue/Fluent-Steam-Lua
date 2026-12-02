@@ -2259,5 +2259,7 @@
   "Cloud_ProviderInvalidRequest": "The cloud service rejected the request. Check the provider settings.",
   "Cloud_ProviderConflict": "The cloud item already exists or has changed. Refresh the list and try again.",
   "Cloud_ProviderUnavailable": "The cloud service is temporarily unavailable. Try again later.",
-  "Cloud_ProviderRequestFailed": "The cloud service could not complete the request. Check the provider settings and try again."
+  "Cloud_ProviderRequestFailed": "The cloud service could not complete the request. Check the provider settings and try again.",
+  "Ruku_LinkBatchSkip": "Already exists, skipped: {0}",
+  "Ruku_LinkPreviewHeader": "Parsed app IDs"
 }

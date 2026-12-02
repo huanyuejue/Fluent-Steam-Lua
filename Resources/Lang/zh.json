@@ -2259,5 +2259,7 @@
   "Cloud_ProviderInvalidRequest": "云端服务拒绝了请求，请检查存储服务设置。",
   "Cloud_ProviderConflict": "云端项目已存在或已发生变化，请刷新列表后重试。",
   "Cloud_ProviderUnavailable": "云端服务暂时不可用，请稍后重试。",
-  "Cloud_ProviderRequestFailed": "云端服务未能完成请求，请检查存储服务设置后重试。"
+  "Cloud_ProviderRequestFailed": "云端服务未能完成请求，请检查存储服务设置后重试。",
+  "Ruku_LinkBatchSkip": "已存在，跳过：{0}",
+  "Ruku_LinkPreviewHeader": "识别结果预览"
 }

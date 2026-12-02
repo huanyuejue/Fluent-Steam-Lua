@@ -10,8 +10,10 @@ namespace SteamLuaManager.Views;
 // 仅服务于“链接入库”新功能，不参与其他界面的拖拽行为。
 internal static class LinkDropHelper
 {
+    // 尾部用负向断言挡住下一个 http：浏览器把多个链接挤在一行时，
+    // 允许跨过去会把整串吞成一个匹配，只认得出第一个 AppID
     private static readonly Regex AppUrlRegex = new(
-        @"https?://[^\s""'<>]+?/app/\d+[^\s""'<>]*",
+        @"https?://(?:(?!https?://)[^\s""'<>])+?/app/\d+(?:(?!https?://)[^\s""'<>])*",
         RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
     public static bool HasLinkData(IDataObject data)

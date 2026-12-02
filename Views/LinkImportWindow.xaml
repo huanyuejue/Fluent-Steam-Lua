@@ -3,7 +3,8 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:l="clr-namespace:SteamLuaManager.Markup"
         xmlns:ui="http://schemas.inkore.net/lib/ui/wpf/modern"
-        Title="{l:Loc Ruku_LinkWindowTitle}" Width="620" Height="520" MinWidth="480" MinHeight="380"
+        xmlns:controls="clr-namespace:SteamLuaManager.Controls"
+        Title="{l:Loc Ruku_LinkWindowTitle}" Width="620" Height="600" MinWidth="480" MinHeight="460"
         WindowStartupLocation="CenterOwner"
         TextOptions.TextFormattingMode="Display"
         TextOptions.TextRenderingMode="Grayscale"
@@ -12,7 +13,8 @@
     <Grid Margin="24,16,24,16" AllowDrop="True" DragOver="Root_DragOver" Drop="Root_Drop">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
-            <RowDefinition Height="*"/>
+            <RowDefinition Height="*" MinHeight="120"/>
+            <RowDefinition Height="Auto"/>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="Auto"/>
@@ -22,15 +24,55 @@
                    Foreground="{DynamicResource TextFillColorSecondaryBrush}"
                    Text="{l:Loc Ruku_LinkWindowDesc}"/>
 
+        <!-- 拖放走 Preview 隧道事件：TextBox 的默认插入是类处理，
+             普通 Drop 处理器拦不住，只有在隧道阶段就能先截下来。
+             AllowDrop 保持 True，关掉的话指针落在这里会整个拒绝拖放 -->
         <TextBox Grid.Row="1" x:Name="LinksBox"
                  AcceptsReturn="True" TextWrapping="Wrap"
                  VerticalScrollBarVisibility="Auto"
                  FontSize="13" Padding="8"
                  AllowDrop="True"
+                 PreviewDragOver="Root_DragOver" PreviewDrop="Root_Drop"
                  TextChanged="LinksBox_TextChanged"/>
 
+        <!-- 识别预览：边输入边看每个 AppID 的解析结果，出错能立刻发现 -->
+        <Border Grid.Row="2" Margin="0,10,0,0" CornerRadius="6" Padding="10,8"
+                BorderBrush="{DynamicResource SurfaceStrokeColorDefaultBrush}" BorderThickness="1">
+            <Border.Background>
+                <SolidColorBrush Color="{DynamicResource CardBackgroundFillColorDefault}" Opacity="0.30"/>
+            </Border.Background>
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                </Grid.RowDefinitions>
+                <TextBlock Grid.Row="0" Text="{l:Loc Ruku_LinkPreviewHeader}" FontSize="12"
+                           Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+                <controls:SmoothScrollViewer Grid.Row="1" MaxHeight="88" Margin="0,6,0,0"
+                                             VerticalScrollBarVisibility="Auto"
+                                             HorizontalScrollBarVisibility="Disabled">
+                <ItemsControl x:Name="PreviewList">
+                    <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                            <WrapPanel/>
+                        </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <Border CornerRadius="4" Padding="8,3" Margin="0,0,6,6"
+                                    Background="{DynamicResource ControlFillColorDefaultBrush}">
+                                <TextBlock Text="{Binding}" FontSize="12"
+                                           Foreground="{DynamicResource TextFillColorPrimaryBrush}"/>
+                            </Border>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+                </controls:SmoothScrollViewer>
+            </Grid>
+        </Border>
+
         <!-- 入库选项：与入库页共用同一份勾选状态（ViewModel），仅本地缓存仓库模式显示 -->
-        <StackPanel Grid.Row="2" Orientation="Horizontal" Margin="0,10,0,0"
+        <StackPanel Grid.Row="3" Orientation="Horizontal" Margin="0,10,0,0"
                     Visibility="{Binding IsLocalCacheMode, Converter={StaticResource BoolToVisibilityConverter}}">
             <CheckBox Content="{l:Loc Ruku_Dlc}" IsChecked="{Binding IncludeDlc}"
                       Foreground="{DynamicResource TextFillColorPrimaryBrush}"
@@ -46,7 +88,7 @@
                       ToolTip="{l:Loc Ruku_FetchNamesTip}"/>
         </StackPanel>
 
-        <Grid Grid.Row="3" Margin="0,10,0,0">
+        <Grid Grid.Row="4" Margin="0,10,0,0">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="Auto"/>
                 <ColumnDefinition Width="*"/>
@@ -58,7 +100,7 @@
                        Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
         </Grid>
 
-        <Grid Grid.Row="4" Margin="0,12,0,0">
+        <Grid Grid.Row="5" Margin="0,12,0,0">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="Auto"/>
                 <ColumnDefinition Width="*"/>
