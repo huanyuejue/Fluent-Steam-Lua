@@ -59,7 +59,8 @@
     </UserControl.Resources>
 
 
-    <controls:SmoothScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+    <controls:SmoothScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                                 AllowDrop="True" DragOver="View_DragOver" Drop="View_Drop">
         <StackPanel Margin="36,24,36,24" HorizontalAlignment="Stretch">
 
             <!-- 页面标题 -->
@@ -93,6 +94,7 @@
                     <Grid>
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
                             <ColumnDefinition Width="Auto"/>
                             <ColumnDefinition Width="Auto"/>
                         </Grid.ColumnDefinitions>
@@ -132,6 +134,17 @@
                                 <TextBlock Text="{l:Loc Common_ClearLog}" VerticalAlignment="Center"/>
                             </StackPanel>
                         </Button>
+                        <Button Grid.Column="3" Click="LinkImportButton_Click"
+                                Padding="16,6" Height="36" FontSize="14" Margin="8,0,0,0"
+                                ToolTip="{l:Loc Ruku_LinkImportTip}">
+                            <Button.Background>
+                                <SolidColorBrush Color="{DynamicResource ControlFillColorDefault}" Opacity="0.45"/>
+                            </Button.Background>
+                            <StackPanel Orientation="Horizontal">
+                                <ui:FontIcon Glyph="&#xE71B;" FontSize="14" Margin="0,0,6,0"/>
+                                <TextBlock Text="{l:Loc Ruku_LinkImport}" VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </Button>
                     </Grid>
 
                     <StackPanel Orientation="Horizontal" Margin="0,12,0,0"
@@ -151,6 +164,10 @@
                     </StackPanel>
                 </StackPanel>
             </Border>
+
+            <!-- 链接入库提示：拖拽 Steam 商店链接到本页即可批量入库 -->
+            <TextBlock Text="{l:Loc Ruku_LinkDragHint}" FontSize="12" Margin="2,0,0,8"
+                       Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
 
             <!-- 榜单区：无日志输出时展示，和日志区互斥 -->
             <StackPanel Visibility="{Binding IsRankingVisible, Converter={StaticResource BoolToVisibilityConverter}}"

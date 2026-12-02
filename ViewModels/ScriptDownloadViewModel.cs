@@ -329,6 +329,8 @@ public partial class ScriptDownloadViewModel : ObservableObject, IDisposable
         try { _downloadCts?.Cancel(); } catch { }
         _downloadCts?.Dispose();
         _downloadCts = null;
+        try { _batchImportCts?.Cancel(); } catch { }
+        _batchImportCts = null;
         try { _rankingCts?.Cancel(); } catch { }
         try { _rankingCts?.Dispose(); } catch { }
         _rankingCts = null;
@@ -340,6 +342,130 @@ public partial class ScriptDownloadViewModel : ObservableObject, IDisposable
     public void CancelDownload()
     {
         try { _downloadCts?.Cancel(); } catch { }
+    }
+
+    // ==================== 链接批量入库（新增功能，不影响单个入库流程） ====================
+
+    private CancellationTokenSource? _batchImportCts;
+
+    /// <summary>批量入库是否进行中（拖拽入库与链接窗口共用门控）。</summary>
+    public bool IsBatchImporting => _batchImportCts != null;
+
+    /// <summary>取消批量入库。</summary>
+    public void CancelBatchImport()
+    {
+        try { _batchImportCts?.Cancel(); } catch { }
+        // 当前那个游戏走的是单条下载的令牌，只停批量循环的话它会继续跑完整条管线
+        CancelDownload();
+    }
+
+    /// <summary>
+    /// 从多行文本解析 AppID：支持商店/社区/steamdb 的 /app/&lt;id&gt; 链接与纯数字行，
+    /// 去重保序，忽略无效行；范围与单个入库一致（1..int.MaxValue）。
+    /// </summary>
+    public static IReadOnlyList<int> ParseAppIds(string? text)
+    {
+        var result = new List<int>();
+        if (string.IsNullOrWhiteSpace(text)) return result;
+        var seen = new HashSet<int>();
+        foreach (var raw in text.Split('\n'))
+        {
+            var line = raw.Trim().TrimEnd('\0');
+            if (line.Length == 0) continue;
+            // 一行里可能挤了多个链接（浏览器拖拽/粘贴常见），全部取出，
+            // 只认第一个会漏掉后面的
+            var matches = Regex.Matches(line, @"/app/(\d+)", RegexOptions.IgnoreCase);
+            if (matches.Count > 0)
+            {
+                foreach (Match m in matches)
+                {
+                    if (int.TryParse(m.Groups[1].Value, out var linkedId) && linkedId > 0 && seen.Add(linkedId))
+                        result.Add(linkedId);
+                }
+                continue;
+            }
+
+            if (!int.TryParse(line, out var appId) || appId <= 0) continue;
+            if (seen.Add(appId)) result.Add(appId);
+        }
+        return result;
+    }
+
+    /// <summary>按顺序批量入库：逐个复用 ExecuteDownloadAsync 既有管线（日志/覆盖确认/DLC 等行为不变）。</summary>
+    public async Task ImportAppIdsAsync(IReadOnlyList<int> appIds)
+    {
+        if (appIds == null || appIds.Count == 0 || _disposed) return;
+        if (IsDownloading || IsBatchImporting)
+        {
+            StatusMessage = L.Get("Ruku_LinkBusy");
+            return;
+        }
+        var cts = new CancellationTokenSource();
+        _batchImportCts = cts;
+        var processed = 0;
+        var ready = 0;
+        var cancelled = false;
+        try
+        {
+            var luaFolder = _steamPathService.GetLuaFolder();
+            LogLines.Clear();
+            for (var i = 0; i < appIds.Count; i++)
+            {
+                if (cts.IsCancellationRequested || _disposed) { cancelled = true; break; }
+
+                var appId = appIds[i];
+                var luaPath = string.IsNullOrEmpty(luaFolder) ? null : Path.Combine(luaFolder, $"{appId}.lua");
+                if (luaPath != null && File.Exists(luaPath))
+                {
+                    // 已存在就别再问一遍：连着一批都已存在时会弹几十个框，
+                    // 而且单条管线点「不覆盖」是直接返回，外层分不清是成功还是跳过
+                    AddLog(L.Get("Ruku_LinkBatchSkip", appId));
+                    continue;
+                }
+
+                await ExecuteDownloadAsync(appId.ToString(),
+                    L.Get("Ruku_LinkBatchProgress", i + 1, appIds.Count));
+                if (cts.IsCancellationRequested || _disposed) { cancelled = true; break; }
+
+                processed++;
+                if (luaPath != null && File.Exists(luaPath)) ready++;
+            }
+            if (_disposed) return;
+            if (cancelled) AddLog(L.Get("Ruku_LinkBatchCancelled"));
+            AddLog(L.Get("Ruku_LinkBatchDone", processed, appIds.Count, ready));
+            StatusMessage = L.Get("Ruku_LinkBatchDone", processed, appIds.Count, ready);
+        }
+        catch (Exception ex)
+        {
+            if (!_disposed)
+            {
+                AddLog(L.Get("Ruku_TaskError", ex.Message));
+                StatusMessage = L.Get("Ruku_ErrorStatus", ex.Message);
+            }
+        }
+        finally
+        {
+            // 只清自己那一次：取消后立刻开新批次时，旧批次的 finally
+            // 不能把新批次的令牌置空，否则新批次就取消不掉了
+            if (ReferenceEquals(_batchImportCts, cts)) _batchImportCts = null;
+            cts.Dispose();
+        }
+    }
+
+    /// <summary>拖拽入库入口：先弹确认（列出识别到的游戏数），确认后走批量入库。</summary>
+    public async Task ImportAppIdsWithConfirmAsync(IReadOnlyList<int> appIds)
+    {
+        if (appIds == null || appIds.Count == 0 || _disposed) return;
+        if (IsDownloading || IsBatchImporting)
+        {
+            StatusMessage = L.Get("Ruku_LinkBusy");
+            return;
+        }
+        var ok = await ShowModernConfirmAsync(
+            L.Get("Ruku_LinkDropConfirmTitle"),
+            L.Get("Ruku_LinkDropConfirmBody", appIds.Count),
+            L.Get("Ruku_ImportOne"));
+        if (ok) await ImportAppIdsAsync(appIds);
     }
 
     public record FoundGame(int AppId, string Name, string CoverUrl, List<string>? CoverCandidates = null, string ReleaseDate = "")
@@ -643,7 +769,7 @@ public partial class ScriptDownloadViewModel : ObservableObject, IDisposable
     private Task<bool> ShowModernConfirmAsync(string title, string message, string? primaryText = null, string? closeText = null)
         => _dialogService.ShowConfirmAsync(title, message, primaryText ?? L.Get("Common_Confirm"), closeText ?? L.Get("Common_Cancel"));
 
-    private async Task ExecuteDownloadAsync(string gameId)
+    private async Task ExecuteDownloadAsync(string gameId, string? batchProgress = null)
     {
         // 新下载先取消旧的（IsDownloading 门控下旧任务理论上已结束，这里防幽灵任务）
         CancelDownload();
@@ -651,10 +777,13 @@ public partial class ScriptDownloadViewModel : ObservableObject, IDisposable
         _downloadCts = cts;
         var ct = cts.Token;
         IsDownloading = true;
-        LogLines.Clear();
+        // 批量入库要留着前面的记录，只看最后一条的话出了问题无从查起；
+        // 单条入库每次都从空开始，和原来的观感一致
+        if (string.IsNullOrEmpty(batchProgress)) LogLines.Clear();
         AddLog(L.Get("Ruku_ProcessStart", gameId));
         AddLog(L.Get("Ruku_CurrentSource", CurrentDataSourceLabel));
         AddLog("=".PadRight(50, '='));
+        if (!string.IsNullOrEmpty(batchProgress)) AddLog(batchProgress);
 
         try
         {

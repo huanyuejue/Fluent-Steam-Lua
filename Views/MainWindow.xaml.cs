@@ -599,6 +599,7 @@ public partial class MainWindow : Window
         {
             // 先取消在飞的入库任务再清 UI，否则后台继续跑但进度无处显示
             _scriptDownloadViewModel.CancelDownload();
+            _scriptDownloadViewModel.CancelBatchImport();
             _scriptDownloadViewModel.LogLines.Clear();
             _scriptDownloadViewModel.SearchResults.Clear();
             _scriptDownloadViewModel.ResetSearchState();

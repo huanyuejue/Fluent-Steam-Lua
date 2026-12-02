@@ -141,6 +141,30 @@ public partial class ScriptDownloadView : UserControl
         catch { return url; }
     }
 
+    // ==================== 链接入库（新增功能） ====================
+
+    private void LinkImportButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (DataContext is not ScriptDownloadViewModel vm) return;
+        var win = new LinkImportWindow(vm) { Owner = Window.GetWindow(this) };
+        if (win.ShowDialog() == true && win.ImportAppIds is { Count: > 0 } ids)
+            _ = vm.ImportAppIdsAsync(ids);
+    }
+
+    // 拖拽入库：冒泡事件，搜索框等原生文本拖放已被自身处理，不会走到这里
+    private void View_DragOver(object sender, DragEventArgs e) => LinkDropHelper.SetCopyIfLinkData(e);
+
+    private void View_Drop(object sender, DragEventArgs e)
+    {
+        if (DataContext is not ScriptDownloadViewModel vm) return;
+        var lines = LinkDropHelper.ExtractLinkLines(e.Data);
+        if (lines.Count == 0) return;
+        e.Handled = true;
+        var ids = ScriptDownloadViewModel.ParseAppIds(string.Join("\n", lines));
+        if (ids.Count == 0) return;
+        _ = vm.ImportAppIdsWithConfirmAsync(ids);
+    }
+
     private void GameInfoButton_Click(object sender, RoutedEventArgs e)
     {
         if (sender is Button { Tag: ScriptDownloadViewModel.FoundGame game })
