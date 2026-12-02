@@ -25,7 +25,7 @@ namespace SteamLuaManager.Views;
 
 public partial class MainWindow : Window
 {
-    private readonly string[] _navOrder = ["Home", "ScriptDownload", "Manifest", "Extraction", "Authorization", "Trainer", "Achievement", "CloudSave", "OnlineFix", "CrackTool", "Settings", "About"];
+    private readonly string[] _navOrder = ["Home", "ScriptDownload", "Manifest", "Extraction", "Authorization", "Trainer", "Achievement", "CloudSave", "OnlineFix", "CrackTool", "FamilyShare", "Settings", "About"];
     private string _prevTag = "Home";
 
     /// <summary>当前页面 tag，供全局操作日志标注上下文。</summary>
@@ -54,6 +54,8 @@ public partial class MainWindow : Window
     private readonly ManifestView _manifestView;
     private readonly CloudSaveView _cloudSaveView;
     private readonly OnlineFixView _onlineFixView;
+    private readonly FamilyShareView _familyShareView;
+    private readonly FamilyShareViewModel _familyShareViewModel;
     private readonly CrackToolView _crackToolView;
     private readonly AboutView _aboutView;
     private readonly IOpenSteamToolService _openSteamToolService;
@@ -75,7 +77,7 @@ public partial class MainWindow : Window
     private const double MinPaneLength = 105;
     private const double PaneChromeWidth = 80;
 
-    public MainWindow(MainViewModel viewModel, SettingsViewModel settingsViewModel, ScriptDownloadViewModel scriptDownloadViewModel, ExtractionViewModel extractionViewModel, TrainerViewModel trainerViewModel, AchievementViewModel achievementViewModel, AuthorizationViewModel authorizationViewModel, ManifestViewModel manifestViewModel, CloudSaveViewModel cloudSaveViewModel, OnlineFixViewModel onlineFixViewModel, CrackToolViewModel crackToolViewModel, ISettingsService settingsService, ISteamPathService steamPathService, IOpenSteamToolService openSteamToolService)
+    public MainWindow(MainViewModel viewModel, SettingsViewModel settingsViewModel, ScriptDownloadViewModel scriptDownloadViewModel, ExtractionViewModel extractionViewModel, TrainerViewModel trainerViewModel, AchievementViewModel achievementViewModel, AuthorizationViewModel authorizationViewModel, ManifestViewModel manifestViewModel, CloudSaveViewModel cloudSaveViewModel, OnlineFixViewModel onlineFixViewModel, FamilyShareViewModel familyShareViewModel, CrackToolViewModel crackToolViewModel, ISettingsService settingsService, ISteamPathService steamPathService, IOpenSteamToolService openSteamToolService)
     {
         InitializeComponent();
         CurrentPage = "Home";
@@ -112,6 +114,8 @@ public partial class MainWindow : Window
         _manifestView = new ManifestView { DataContext = manifestViewModel };
         _cloudSaveView = new CloudSaveView { DataContext = cloudSaveViewModel };
         _onlineFixView = new OnlineFixView { DataContext = onlineFixViewModel };
+        _familyShareViewModel = familyShareViewModel;
+        _familyShareView = new FamilyShareView { DataContext = familyShareViewModel };
         _crackToolView = new CrackToolView { DataContext = crackToolViewModel };
         _aboutView = new AboutView();
         ContentTransition.Content = _homeView;
@@ -183,6 +187,7 @@ public partial class MainWindow : Window
                     "Achievement" => AchievementItem,
                     "CloudSave" => CloudSaveItem,
                     "OnlineFix" => OnlineFixItem,
+                    "FamilyShare" => FamilyShareItem,
                     "CrackTool" => CrackToolItem,
                     "Settings" => SettingsItem,
                     "About" => AboutItem,
@@ -251,6 +256,7 @@ public partial class MainWindow : Window
         DisposeIfNeeded(_manifestViewModel);
         DisposeIfNeeded(_cloudSaveViewModel);
         DisposeIfNeeded(_onlineFixViewModel);
+        DisposeIfNeeded(_familyShareViewModel);
         DisposeIfNeeded(_crackToolViewModel);
     }
 
@@ -658,6 +664,7 @@ public partial class MainWindow : Window
             "Authorization" => _authorizationView,
             "CloudSave" => _cloudSaveView,
             "OnlineFix" => _onlineFixView,
+            "FamilyShare" => _familyShareView,
             "CrackTool" => _crackToolView,
             "About" => _aboutView,
             _ => null

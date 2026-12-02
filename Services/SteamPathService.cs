@@ -485,6 +485,218 @@ public class SteamPathService : ISteamPathService
         return null;
     }
 
+    // 家庭共享同时玩：读 [family_share] enabled 与 appids。
+    // 没写这一段时按关闭处理，与内核侧默认值一致。
+    public bool GetFamilyShareEnabled()
+    {
+        try
+        {
+            var basePath = DetectSteamPathInternal();
+            if (string.IsNullOrEmpty(basePath)) return false;
+
+            var configFile = Path.Combine(basePath, ConfigFileName);
+            if (!File.Exists(configFile)) return false;
+
+            var lines = File.ReadAllLines(configFile);
+            var (sectionStart, sectionEnd) = FindTomlSection(lines, "family_share");
+            if (sectionStart < 0) return false;
+
+            foreach (var line in lines.Skip(sectionStart + 1).Take(sectionEnd - sectionStart - 1))
+            {
+                var value = ParseTomlBoolValue(line, "enabled");
+                if (value != null) return value.Value;
+            }
+            return false;
+        }
+        catch (Exception ex)
+        {
+            LogService.Warn(L.Get("LogCat_SteamPath"), L.Get("Svc_FamilyCfgReadFailed", ex.Message));
+            return false;
+        }
+    }
+
+    // 文本级改 [family_share] enabled，注释和 appids 都原样保留；
+    // 无文件则新建、无节则底部追加
+    public bool SetFamilyShareEnabled(bool enabled)
+    {
+        try
+        {
+            var basePath = DetectSteamPathInternal();
+            if (string.IsNullOrEmpty(basePath)) return false;
+
+            var configFile = Path.Combine(basePath, ConfigFileName);
+            var newLine = $"enabled = {(enabled ? "true" : "false")}";
+
+            if (!File.Exists(configFile))
+            {
+                WriteLinesAtomic(configFile, [L.Get("Svc_TomlHeaderFamily"), "", "[family_share]", newLine]);
+            }
+            else
+            {
+                var lines = File.ReadAllLines(configFile).ToList();
+                var (sectionStart, sectionEnd) = FindTomlSection(lines, "family_share");
+
+                if (sectionStart < 0)
+                {
+                    if (lines.Count > 0 && !string.IsNullOrWhiteSpace(lines[^1]))
+                        lines.Add(string.Empty);
+                    lines.Add("[family_share]");
+                    lines.Add(newLine);
+                }
+                else
+                {
+                    var enabledLine = -1;
+                    for (var i = sectionStart + 1; i < sectionEnd; i++)
+                    {
+                        if (ParseTomlBoolValue(lines[i], "enabled") != null)
+                        {
+                            enabledLine = i;
+                            break;
+                        }
+                    }
+
+                    if (enabledLine >= 0)
+                        lines[enabledLine] = newLine;
+                    else
+                        lines.Insert(sectionStart + 1, newLine);
+                }
+
+                WriteLinesAtomic(configFile, lines);
+            }
+
+            _cachedConfigFile = null;
+            LogService.Info(L.Get("LogCat_SteamPath"), L.Get("Svc_FamilyWritten", enabled ? L.Get("Common_Enabled") : L.Get("Common_Disabled"), configFile));
+            return true;
+        }
+        catch (Exception ex)
+        {
+            LogService.Error(L.Get("LogCat_SteamPath"), L.Get("Svc_FamilyWriteFailed", ex));
+            return false;
+        }
+    }
+
+    // [family_share] appids 列表；缺省空列表
+    public List<uint> GetFamilyShareAppIds()
+    {
+        var result = new List<uint>();
+        try
+        {
+            var basePath = DetectSteamPathInternal();
+            if (string.IsNullOrEmpty(basePath)) return result;
+
+            var configFile = Path.Combine(basePath, ConfigFileName);
+            if (!File.Exists(configFile)) return result;
+
+            var lines = File.ReadAllLines(configFile);
+            var (sectionStart, sectionEnd) = FindTomlSection(lines, "family_share");
+            if (sectionStart < 0) return result;
+
+            for (var i = sectionStart + 1; i < sectionEnd; i++)
+            {
+                var raw = ParseTomlArrayValue(lines[i], "appids");
+                if (raw == null) continue;
+                foreach (var token in raw.Split(',', StringSplitOptions.RemoveEmptyEntries))
+                {
+                    if (uint.TryParse(token.Trim(), out var appId) && appId > 0)
+                        result.Add(appId);
+                }
+                break;
+            }
+        }
+        catch (Exception ex)
+        {
+            LogService.Warn(L.Get("LogCat_SteamPath"), L.Get("Svc_FamilyCfgReadFailed", ex.Message));
+        }
+        return result;
+    }
+
+    // 文本级覆盖 [family_share] appids 整行，其余内容原样保留
+    public bool SetFamilyShareAppIds(IReadOnlyList<uint> appIds)
+    {
+        try
+        {
+            var basePath = DetectSteamPathInternal();
+            if (string.IsNullOrEmpty(basePath)) return false;
+
+            var configFile = Path.Combine(basePath, ConfigFileName);
+            var joined = string.Join(", ", appIds.Select(id => id.ToString()));
+            var newLine = $"appids = [{joined}]";
+
+            if (!File.Exists(configFile))
+            {
+                WriteLinesAtomic(configFile, [L.Get("Svc_TomlHeaderFamily"), "", "[family_share]", newLine]);
+            }
+            else
+            {
+                var lines = File.ReadAllLines(configFile).ToList();
+                var (sectionStart, sectionEnd) = FindTomlSection(lines, "family_share");
+
+                if (sectionStart < 0)
+                {
+                    if (lines.Count > 0 && !string.IsNullOrWhiteSpace(lines[^1]))
+                        lines.Add(string.Empty);
+                    lines.Add("[family_share]");
+                    lines.Add(newLine);
+                }
+                else
+                {
+                    var appIdsLine = -1;
+                    for (var i = sectionStart + 1; i < sectionEnd; i++)
+                    {
+                        if (ParseTomlArrayValue(lines[i], "appids") != null)
+                        {
+                            appIdsLine = i;
+                            break;
+                        }
+                    }
+
+                    if (appIdsLine >= 0)
+                        lines[appIdsLine] = newLine;
+                    else
+                        lines.Insert(sectionStart + 1, newLine);
+                }
+
+                WriteLinesAtomic(configFile, lines);
+            }
+
+            _cachedConfigFile = null;
+            LogService.Info(L.Get("LogCat_SteamPath"), L.Get("Svc_FamilyAppIdsWritten", joined, configFile));
+            return true;
+        }
+        catch (Exception ex)
+        {
+            LogService.Error(L.Get("LogCat_SteamPath"), L.Get("Svc_FamilyWriteFailed", ex));
+            return false;
+        }
+    }
+
+    // 原子落盘：崩溃只丢 tmp，不截断原文件
+    private static void WriteLinesAtomic(string path, IEnumerable<string> lines)
+    {
+        var tmp = path + ".new";
+        File.WriteAllLines(tmp, lines);
+        File.Move(tmp, path, overwrite: true);
+    }
+
+    // 解析 "key = [1, 2]" 的方括号内容（不含注释）；非目标键返回 null
+    private static string? ParseTomlArrayValue(string line, string key)
+    {
+        var s = line.TrimStart();
+        if (s.Length == 0 || s.StartsWith('#')) return null;
+        if (!s.StartsWith(key, StringComparison.OrdinalIgnoreCase)) return null;
+
+        var rest = s.Substring(key.Length).TrimStart();
+        if (!rest.StartsWith('=')) return null;
+
+        var value = rest.Substring(1).Trim();
+        var hash = value.IndexOf('#');
+        if (hash >= 0) value = value.Substring(0, hash);
+        var open = value.IndexOf('[');
+        var close = value.LastIndexOf(']');
+        if (open < 0 || close <= open) return null;
+        return value.Substring(open + 1, close - open - 1);
+    }
+
     // 清单库切换：读 [manifest] url 值，缺省 "20770407"（内核默认值）
     public string GetManifestSource()
     {
@@ -652,10 +864,7 @@ public class SteamPathService : ISteamPathService
                 }
             }
 
-            // 原子落盘：崩溃只丢 tmp，不截断原文件（与 SetCloudEnabled 对齐）
-            var tmp = configFile + ".new";
-            File.WriteAllLines(tmp, lines);
-            File.Move(tmp, configFile, overwrite: true);
+            WriteLinesAtomic(configFile, lines);
 
             _cachedConfigFile = null;
             LogService.Info(L.Get("LogCat_SteamPath"), L.Get("Svc_FailoverWritten", enabled ? L.Get("Common_Enabled") : L.Get("Common_Disabled"), configFile));
@@ -756,10 +965,7 @@ public class SteamPathService : ISteamPathService
                 }
             }
 
-            // 原子落盘：崩溃只丢 tmp，不截断原文件
-            var tmp = configFile + ".new";
-            File.WriteAllLines(tmp, lines);
-            File.Move(tmp, configFile, overwrite: true);
+            WriteLinesAtomic(configFile, lines);
 
             _cachedConfigFile = null;
             LogService.Info(L.Get("LogCat_SteamPath"), L.Get("Svc_CloudWritten", enabled ? L.Get("Common_Enabled") : L.Get("Common_Disabled"), configFile));

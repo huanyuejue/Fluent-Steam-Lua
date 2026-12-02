@@ -24,6 +24,10 @@ public interface ISteamPathService
     bool GetCloudEnabled();
     bool SetCloudEnabled(bool enabled);
     string? GetCloudLibraryPath();
+    bool GetFamilyShareEnabled();
+    bool SetFamilyShareEnabled(bool enabled);
+    List<uint> GetFamilyShareAppIds();
+    bool SetFamilyShareAppIds(IReadOnlyList<uint> appIds);
     void SetCustomPath(string path);
     string? GetCustomPath();
     SteamToolType DetectSteamToolType();

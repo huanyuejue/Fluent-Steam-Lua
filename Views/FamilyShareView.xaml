@@ -1,0 +1,384 @@
+<UserControl x:Class="SteamLuaManager.Views.FamilyShareView"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:l="clr-namespace:SteamLuaManager.Markup"
+        xmlns:ui="http://schemas.inkore.net/lib/ui/wpf/modern"
+        xmlns:controls="clr-namespace:SteamLuaManager.Controls"
+        Background="Transparent"
+        TextOptions.TextFormattingMode="Display"
+        TextOptions.TextRenderingMode="Grayscale"
+        UseLayoutRounding="True"
+        SnapsToDevicePixels="True">
+
+    <UserControl.Resources>
+        <!-- 两栏切换用的胶囊按钮，与联机页保持同一套观感 -->
+        <Style x:Key="PillButtonStyle" TargetType="RadioButton">
+            <Setter Property="Padding" Value="16,6"/>
+            <Setter Property="FontSize" Value="14"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="RadioButton">
+                        <Border Background="{TemplateBinding Background}"
+                                Padding="{TemplateBinding Padding}"
+                                CornerRadius="6" BorderThickness="0">
+                            <ContentPresenter ContentSource="Content"
+                                              HorizontalAlignment="Center"
+                                              VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter Property="Background" Value="{DynamicResource ControlAltFillColorSecondaryBrush}"/>
+                            </Trigger>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter Property="Background">
+                                    <Setter.Value>
+                                        <SolidColorBrush Color="{DynamicResource ControlFillColorDefault}" Opacity="0.45"/>
+                                    </Setter.Value>
+                                </Setter>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- 总开关关掉时，已启用的游戏会被灰色遮罩盖住并划线，
+             表示这条配置当前不生效，和主页的禁用入库保持同一套观感 -->
+        <Style x:Key="FamilyDisabledOverlayStyle" TargetType="Rectangle">
+            <Setter Property="Fill" Value="{DynamicResource CardDisabledOverlayFill}"/>
+            <Setter Property="Visibility" Value="Collapsed"/>
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding DataContext.IsFamilyShareEnabled,
+                                       RelativeSource={RelativeSource AncestorType=UserControl}}" Value="False">
+                    <Setter Property="Visibility" Value="Visible"/>
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+    </UserControl.Resources>
+
+    <Grid Margin="36,24,36,24">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+        </Grid.RowDefinitions>
+
+        <!-- 标题 -->
+        <Grid Grid.Row="0" Margin="0,0,0,16">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+            <StackPanel VerticalAlignment="Center">
+                <TextBlock Text="{l:Loc Family_Title}" FontSize="28" FontWeight="SemiBold"
+                           Foreground="{DynamicResource TextFillColorPrimaryBrush}"/>
+                <TextBlock Text="{l:Loc Family_Desc}" FontSize="12" Margin="0,6,0,0"
+                           TextWrapping="Wrap" MaxWidth="720" HorizontalAlignment="Left"
+                           Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+                <TextBlock Text="{l:Loc Family_Warning}" FontSize="12" Margin="0,4,0,0"
+                           TextWrapping="Wrap" MaxWidth="820" HorizontalAlignment="Left"
+                           Foreground="{DynamicResource SystemFillColorCautionBrush}"/>
+            </StackPanel>
+            <Button Grid.Column="1" Content="{l:Loc Family_RefreshList}" VerticalAlignment="Top"
+                    Command="{Binding LoadCommand}"
+                    Padding="16,6" Height="36" FontSize="14">
+                <Button.Background>
+                    <SolidColorBrush Color="{DynamicResource ControlFillColorDefault}" Opacity="0.45"/>
+                </Button.Background>
+            </Button>
+        </Grid>
+
+        <!-- 总开关 -->
+        <ui:SettingsCard Grid.Row="1" Margin="0,0,0,8"
+                         Header="{l:Loc Family_SwitchHeader}"
+                         Description="{l:Loc Family_SwitchDesc}"
+                         Style="{StaticResource SettingsCardStyle}">
+            <ui:ToggleSwitch IsOn="{Binding IsFamilyShareEnabled, Mode=TwoWay}"
+                             OnContent="{l:Loc Common_On}" OffContent="{l:Loc Common_Off}"
+                             VerticalAlignment="Center"/>
+        </ui:SettingsCard>
+
+        <TextBlock Grid.Row="2" Text="{l:Loc Family_RestartHint}" FontSize="12" Margin="0,0,0,14"
+                   TextWrapping="Wrap"
+                   Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+
+        <!-- 分栏切换 + 搜索：左边胶囊切页，右边搜索 -->
+        <Grid Grid.Row="3" Margin="0,0,0,12">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto"/>
+                <ColumnDefinition Width="*"/>
+            </Grid.ColumnDefinitions>
+
+            <Border Grid.Column="0" CornerRadius="8" Padding="4" Height="40"
+                    BorderBrush="{DynamicResource SurfaceStrokeColorDefaultBrush}" BorderThickness="1">
+                <Border.Background>
+                    <SolidColorBrush Color="{DynamicResource CardBackgroundFillColorDefault}" Opacity="0.45"/>
+                </Border.Background>
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+                    <RadioButton Grid.Column="0" x:Name="EnabledTab" Style="{StaticResource PillButtonStyle}"
+                                 Content="{l:Loc Family_EnabledHeader}"
+                                 IsChecked="True" Checked="EnabledTab_Checked"/>
+                    <RadioButton Grid.Column="1" x:Name="DisabledTab" Style="{StaticResource PillButtonStyle}"
+                                 Content="{l:Loc Family_DisabledHeader}"
+                                 Checked="DisabledTab_Checked"/>
+                </Grid>
+            </Border>
+
+            <StackPanel Grid.Column="1" Orientation="Horizontal"
+                        HorizontalAlignment="Right" VerticalAlignment="Center">
+                <TextBlock Text="{l:Loc Home_SortLabel}" VerticalAlignment="Center" Margin="0,0,8,0"
+                           Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+                <ComboBox ItemsSource="{Binding SortOptions}"
+                          SelectedItem="{Binding SelectedSortOptionItem}"
+                          DisplayMemberPath="Display"
+                          Height="40" MinWidth="130" Padding="12,6" Margin="0,0,12,0"
+                          HorizontalContentAlignment="Center">
+                    <ComboBox.Background>
+                        <SolidColorBrush Color="{DynamicResource ControlFillColorDefault}" Opacity="0.45"/>
+                    </ComboBox.Background>
+                </ComboBox>
+
+                <ui:AutoSuggestBox x:Name="SearchBox"
+                                   PlaceholderText="{l:Loc Family_SearchPlaceholder}"
+                                   Text="{Binding SearchText, Mode=TwoWay}"
+                                   Height="40" Width="280" VerticalAlignment="Center">
+                    <ui:AutoSuggestBox.Background>
+                        <SolidColorBrush Color="{DynamicResource ControlFillColorDefault}" Opacity="0.45"/>
+                    </ui:AutoSuggestBox.Background>
+                    <ui:AutoSuggestBox.QueryIcon>
+                        <ui:FontIcon Glyph="&#xE721;"/>
+                    </ui:AutoSuggestBox.QueryIcon>
+                </ui:AutoSuggestBox>
+            </StackPanel>
+        </Grid>
+
+        <!-- 列表区 -->
+        <Grid Grid.Row="4">
+
+            <!-- 读不到列表时的原因提示 -->
+            <Border CornerRadius="8" Padding="16,20" VerticalAlignment="Top"
+                    BorderBrush="{DynamicResource SurfaceStrokeColorDefaultBrush}"
+                    BorderThickness="1"
+                    Visibility="{Binding HasEmptyHint, Converter={StaticResource BoolToVisibilityConverter}}">
+                <Border.Background>
+                    <SolidColorBrush Color="{DynamicResource CardBackgroundFillColorDefault}" Opacity="0.30"/>
+                </Border.Background>
+                <StackPanel>
+                    <TextBlock Text="{Binding EmptyHint}" FontSize="13" TextWrapping="Wrap"
+                               Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+                </StackPanel>
+            </Border>
+
+            <controls:SmoothScrollViewer x:Name="ListScrollViewer"
+                                         VerticalScrollBarVisibility="Auto"
+                                         HorizontalScrollBarVisibility="Disabled"
+                                         ScrollChanged="ListScrollViewer_ScrollChanged"
+                                         Padding="0,0,20,0"
+                                         Visibility="{Binding HasEmptyHint, Converter={StaticResource InvertedBoolToVisibilityConverter}}">
+                <StackPanel Margin="0,0,0,16">
+
+                    <!-- 已启用 -->
+                    <StackPanel x:Name="EnabledPanel"
+                                Visibility="{Binding IsShowingEnabled, Converter={StaticResource BoolToVisibilityConverter}}">
+                        <TextBlock Text="{Binding EnabledCountText}" FontSize="12" Margin="2,0,0,10"
+                                   Foreground="{DynamicResource TextFillColorTertiaryBrush}"/>
+
+                        <Border CornerRadius="8" Padding="14,18" Margin="0,0,0,14"
+                                BorderBrush="{DynamicResource SurfaceStrokeColorDefaultBrush}"
+                                BorderThickness="1"
+                                Visibility="{Binding HasEnabledGames, Converter={StaticResource InvertedBoolToVisibilityConverter}}">
+                            <Border.Background>
+                                <SolidColorBrush Color="{DynamicResource CardBackgroundFillColorDefault}" Opacity="0.30"/>
+                            </Border.Background>
+                            <StackPanel>
+                                <TextBlock Text="{l:Loc Family_Empty}" FontSize="13"
+                                           Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+                                <TextBlock Text="{l:Loc Family_EmptyHint}" FontSize="12" Margin="0,4,0,0"
+                                           TextWrapping="Wrap"
+                                           Foreground="{DynamicResource TextFillColorTertiaryBrush}"/>
+                            </StackPanel>
+                        </Border>
+
+                        <ItemsControl ItemsSource="{Binding EnabledGames}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Border CornerRadius="8" Margin="0,0,0,6" Padding="8"
+                                            BorderBrush="{DynamicResource SurfaceStrokeColorDefaultBrush}" BorderThickness="1">
+                                        <Border.Background>
+                                            <SolidColorBrush Color="{DynamicResource CardBackgroundFillColorDefault}" Opacity="0.45"/>
+                                        </Border.Background>
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto"/>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                            </Grid.ColumnDefinitions>
+
+                                            <controls:ClippingBorder Grid.Column="0" CornerRadius="8" ClipToBounds="True"
+                                                     Width="132" Height="56"
+                                                     Background="{DynamicResource ControlFillColorDefaultBrush}"
+                                                     BorderBrush="{DynamicResource SurfaceStrokeColorDefaultBrush}" BorderThickness="1">
+                                                <Grid>
+                                                    <ui:FontIcon Glyph="&#xE7FC;" FontSize="24"
+                                                                 HorizontalAlignment="Center" VerticalAlignment="Center"
+                                                                 Foreground="{DynamicResource TextFillColorTertiaryBrush}"
+                                                                 Opacity="0.5"/>
+                                                    <controls:AsyncImage SourceUrl="{Binding CoverUrl}"
+                                                           Stretch="UniformToFill"
+                                                           RenderOptions.BitmapScalingMode="HighQuality">
+                                                        <controls:AsyncImage.CacheMode>
+                                                            <BitmapCache RenderAtScale="2"/>
+                                                        </controls:AsyncImage.CacheMode>
+                                                    </controls:AsyncImage>
+                                                    <Rectangle Style="{StaticResource FamilyDisabledOverlayStyle}"/>
+                                                </Grid>
+                                            </controls:ClippingBorder>
+
+                                            <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="14,0">
+                                                <TextBlock Text="{Binding Name}" FontWeight="SemiBold" FontSize="14"
+                                                           HorizontalAlignment="Left"
+                                                           TextTrimming="CharacterEllipsis">
+                                                    <TextBlock.Style>
+                                                        <Style TargetType="TextBlock">
+                                                            <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}"/>
+                                                            <Style.Triggers>
+                                                                <DataTrigger Binding="{Binding DataContext.IsFamilyShareEnabled,
+                                                                                       RelativeSource={RelativeSource AncestorType=UserControl}}" Value="False">
+                                                                    <Setter Property="TextDecorations" Value="Strikethrough"/>
+                                                                    <Setter Property="Opacity" Value="0.5"/>
+                                                                </DataTrigger>
+                                                            </Style.Triggers>
+                                                        </Style>
+                                                    </TextBlock.Style>
+                                                </TextBlock>
+                                                <TextBlock FontSize="12" Margin="0,2,0,0">
+                                                    <Run Text="AppID: "/>
+                                                    <Run Text="{Binding AppId, Mode=OneWay}"/>
+                                                    <TextBlock.Style>
+                                                        <Style TargetType="TextBlock">
+                                                            <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}"/>
+                                                            <Style.Triggers>
+                                                                <DataTrigger Binding="{Binding DataContext.IsFamilyShareEnabled,
+                                                                                       RelativeSource={RelativeSource AncestorType=UserControl}}" Value="False">
+                                                                    <Setter Property="TextDecorations" Value="Strikethrough"/>
+                                                                    <Setter Property="Opacity" Value="0.5"/>
+                                                                </DataTrigger>
+                                                            </Style.Triggers>
+                                                        </Style>
+                                                    </TextBlock.Style>
+                                                </TextBlock>
+                                            </StackPanel>
+
+                                            <Button Grid.Column="2" Content="{l:Loc Family_Disable}"
+                                                    Command="{Binding DataContext.DisableCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                    CommandParameter="{Binding}"
+                                                    Padding="12,6" VerticalAlignment="Center" Margin="0,0,6,0">
+                                                <Button.Background>
+                                                    <SolidColorBrush Color="{DynamicResource ControlFillColorDefault}" Opacity="0.45"/>
+                                                </Button.Background>
+                                            </Button>
+                                        </Grid>
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
+
+                    <!-- 未启用 -->
+                    <StackPanel x:Name="DisabledPanel"
+                                Visibility="{Binding IsShowingEnabled, Converter={StaticResource InvertedBoolToVisibilityConverter}}">
+                        <TextBlock Text="{Binding DisabledCountText}" FontSize="12" Margin="2,0,0,10"
+                                   Foreground="{DynamicResource TextFillColorTertiaryBrush}"/>
+
+                        <Border CornerRadius="8" Padding="14,18" Margin="0,0,0,14"
+                                BorderBrush="{DynamicResource SurfaceStrokeColorDefaultBrush}"
+                                BorderThickness="1"
+                                Visibility="{Binding HasDisabledGames, Converter={StaticResource InvertedBoolToVisibilityConverter}}">
+                            <Border.Background>
+                                <SolidColorBrush Color="{DynamicResource CardBackgroundFillColorDefault}" Opacity="0.30"/>
+                            </Border.Background>
+                            <StackPanel>
+                                <TextBlock Text="{l:Loc Family_DisabledEmpty}" FontSize="13"
+                                           Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+                                <TextBlock Text="{l:Loc Family_DisabledEmptyHint}" FontSize="12" Margin="0,4,0,0"
+                                           TextWrapping="Wrap"
+                                           Foreground="{DynamicResource TextFillColorTertiaryBrush}"/>
+                            </StackPanel>
+                        </Border>
+
+                        <ItemsControl ItemsSource="{Binding DisabledGames}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Border CornerRadius="8" Margin="0,0,0,6" Padding="8"
+                                            BorderBrush="{DynamicResource SurfaceStrokeColorDefaultBrush}" BorderThickness="1">
+                                        <Border.Background>
+                                            <SolidColorBrush Color="{DynamicResource CardBackgroundFillColorDefault}" Opacity="0.30"/>
+                                        </Border.Background>
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto"/>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                            </Grid.ColumnDefinitions>
+
+                                            <controls:ClippingBorder Grid.Column="0" CornerRadius="8" ClipToBounds="True"
+                                                     Width="132" Height="56"
+                                                     Background="{DynamicResource ControlFillColorDefaultBrush}"
+                                                     BorderBrush="{DynamicResource SurfaceStrokeColorDefaultBrush}" BorderThickness="1">
+                                                <Grid>
+                                                    <ui:FontIcon Glyph="&#xE7FC;" FontSize="24"
+                                                                 HorizontalAlignment="Center" VerticalAlignment="Center"
+                                                                 Foreground="{DynamicResource TextFillColorTertiaryBrush}"
+                                                                 Opacity="0.5"/>
+                                                    <controls:AsyncImage SourceUrl="{Binding CoverUrl}"
+                                                           Stretch="UniformToFill"
+                                                           RenderOptions.BitmapScalingMode="HighQuality">
+                                                        <controls:AsyncImage.CacheMode>
+                                                            <BitmapCache RenderAtScale="2"/>
+                                                        </controls:AsyncImage.CacheMode>
+                                                    </controls:AsyncImage>
+                                                </Grid>
+                                            </controls:ClippingBorder>
+
+                                            <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="14,0">
+                                                <TextBlock Text="{Binding Name}" FontSize="14"
+                                                           HorizontalAlignment="Left"
+                                                           TextTrimming="CharacterEllipsis"
+                                                           Foreground="{DynamicResource TextFillColorPrimaryBrush}"/>
+                                                <TextBlock FontSize="12" Margin="0,2,0,0"
+                                                           Foreground="{DynamicResource TextFillColorSecondaryBrush}">
+                                                    <Run Text="AppID: "/>
+                                                    <Run Text="{Binding AppId, Mode=OneWay}"/>
+                                                </TextBlock>
+                                            </StackPanel>
+
+                                            <Button Grid.Column="2" Content="{l:Loc Family_Enable}"
+                                                    Command="{Binding DataContext.EnableCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                    CommandParameter="{Binding}"
+                                                    Padding="12,6" VerticalAlignment="Center" Margin="0,0,6,0">
+                                                <Button.Background>
+                                                    <SolidColorBrush Color="{DynamicResource ControlFillColorDefault}" Opacity="0.45"/>
+                                                </Button.Background>
+                                            </Button>
+                                        </Grid>
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
+
+                </StackPanel>
+            </controls:SmoothScrollViewer>
+        </Grid>
+    </Grid>
+</UserControl>
