@@ -2282,5 +2282,6 @@
   "Family_SteamNoGame": "No accessible games found; make sure Steam is signed in",
   "Family_DisabledEmpty": "No disabled games",
   "Family_DisabledEmptyHint": "Every accessible game is already enabled",
-  "Family_Warning": "Multiplayer is not guaranteed to work correctly; please test your games yourself. Cloud saves work, but achievements and playtime cannot be tracked or stored on the cloud. This is the trade-off; do not use it if that matters to you"
+  "Family_Warning": "Multiplayer is not guaranteed to work correctly; please test your games yourself. Cloud saves work, but achievements and playtime cannot be tracked or stored on the cloud. This is the trade-off; do not use it if that matters to you",
+  "Ticket_LogSignature": "Signature section signature@{0} size@{1}, ticket total {2} bytes"
 }

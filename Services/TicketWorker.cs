@@ -235,7 +235,7 @@ internal static class TicketWorkerNative
         {
             var written = getAppOwnershipTicketData(
                 appTicketInterface, appId, buffer, 2048,
-                out var appIdOffset, out var steamIdOffset, out _, out _);
+                out var appIdOffset, out var steamIdOffset, out var signatureOffset, out var signatureSize);
             if (written == 0 || written > 2048)
                 return Error(L.Get("Ticket_NoOwnershipTicket", appId));
 
@@ -254,6 +254,9 @@ internal static class TicketWorkerNative
                 ? (uint)Marshal.ReadInt32(buffer, (int)appIdOffset)
                 : 0;
             Log(L.Get("LogCat_Extract"), L.Get("Ticket_LogOffsets", appIdOffset, steamIdOffset, embeddedAppId, appId));
+            // 签名偏移与长度也记下来：内核按固定布局解析票据，对不上时这里是唯一的对照点。
+            Log(L.Get("LogCat_Extract"),
+                L.Get("Ticket_LogSignature", signatureOffset, signatureSize, written));
 
             // ===== ETicket（请求 + 轮询 + 读取）=====
             var getUtils = GetSlot<NativeGetISteamUtils>(_clientPtr, 9);

@@ -2282,5 +2282,6 @@
   "Family_SteamNoGame": "未找到账号有访问权的游戏，请确认 Steam 已登录",
   "Family_DisabledEmpty": "没有未启用的游戏",
   "Family_DisabledEmptyHint": "所有有访问权的游戏都已启用",
-  "Family_Warning": "联机功能无法保证完全正常，请自行测试所玩游戏；云存档可正常使用，但成就和游玩时长无法正常云端计时储存，这是取舍弊端，介意勿用"
+  "Family_Warning": "联机功能无法保证完全正常，请自行测试所玩游戏；云存档可正常使用，但成就和游玩时长无法正常云端计时储存，这是取舍弊端，介意勿用",
+  "Ticket_LogSignature": "签名段 signature@{0} size@{1}，票据总长 {2}"
 }
