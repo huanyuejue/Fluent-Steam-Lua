@@ -36,6 +36,7 @@ public partial class AboutView : UserControl, INotifyPropertyChanged
     public event PropertyChangedEventHandler? PropertyChanged;
 
     private FaqWindow? _faqWindow;
+    private bool _isCheckingUpdate;
 
     public AboutView()
     {
@@ -88,6 +89,12 @@ public partial class AboutView : UserControl, INotifyPropertyChanged
 
     private async void CheckUpdate_Click(object sender, RoutedEventArgs e)
     {
+        // 防重入：双击会在第一次请求返回前再发一次；两个弹框并发时
+        // ContentDialog 互斥会抛异常，而旧代码在 catch 里再次弹框，二次抛出直接崩进程
+        if (_isCheckingUpdate) return;
+        _isCheckingUpdate = true;
+        var button = sender as Button;
+        if (button != null) button.IsEnabled = false;
         try
         {
             var updateService = App.ServiceProvider?.GetRequiredService<IUpdateService>();
@@ -102,6 +109,11 @@ public partial class AboutView : UserControl, INotifyPropertyChanged
         catch (Exception ex)
         {
             await ShowDialogAsync(L.Get("About_UpdFailTitle"), L.Get("About_UpdFailBody", ex.Message));
+        }
+        finally
+        {
+            _isCheckingUpdate = false;
+            if (button != null) button.IsEnabled = true;
         }
     }
 
@@ -139,7 +151,7 @@ public partial class AboutView : UserControl, INotifyPropertyChanged
             CloseButtonText = L.Get("Common_Cancel"),
             DefaultButton = ContentDialogButton.Primary
         };
-        var result = await dialog.ShowAsync();
+        var result = await ContentDialogGate.ShowAsync(dialog);
         if (result == ContentDialogResult.Primary)
         {
             try
@@ -162,13 +174,13 @@ public partial class AboutView : UserControl, INotifyPropertyChanged
                 MinWidth = 280
             };
             numberBox.Loaded += (_, _) => { numberBox.Focus(); numberBox.SelectAll(); };
-            await new ContentDialog
+            await ContentDialogGate.ShowAsync(new ContentDialog
             {
                 Title = L.Get("About_QqCopy"),
                 Content = numberBox,
                 CloseButtonText = L.Get("App_Close"),
                 DefaultButton = ContentDialogButton.Close
-            }.ShowAsync();
+            });
         }
     }
 
@@ -331,7 +343,7 @@ public partial class AboutView : UserControl, INotifyPropertyChanged
             CloseButtonText = L.Get("Common_Cancel"),
             DefaultButton = ContentDialogButton.Primary
         };
-        if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
+        if (await ContentDialogGate.ShowAsync(dialog) != ContentDialogResult.Primary) return;
 
         var title = titleBox.Text.Trim();
         var body = bodyBox.Text.Trim();
@@ -387,6 +399,15 @@ public partial class AboutView : UserControl, INotifyPropertyChanged
             CloseButtonText = L.Get("Common_Confirm"),
             DefaultButton = ContentDialogButton.Close
         };
-        await dialog.ShowAsync();
+        // 本方法常被 catch 兜底调用，弹框本身再抛异常会变成未捕获异常直接崩进程；
+        // 串行门保证并发调用排队，兜底 catch 只记录不重抛
+        try
+        {
+            await ContentDialogGate.ShowAsync(dialog);
+        }
+        catch (Exception ex)
+        {
+            LogService.Warn(L.Get("LogCat_Dialog"), ex.Message);
+        }
     }
 }

@@ -32,7 +32,7 @@ public sealed class DialogService : IDialogService
             {
                 try
                 {
-                    return await create().ShowAsync() == ContentDialogResult.Primary;
+                    return await ContentDialogGate.ShowAsync(create()) == ContentDialogResult.Primary;
                 }
                 catch (Exception ex)
                 {
@@ -208,7 +208,7 @@ public sealed class DialogService : IDialogService
         };
         try
         {
-            var result = await await Application.Current.Dispatcher.InvokeAsync(() => dialog.ShowAsync());
+            var result = await await Application.Current.Dispatcher.InvokeAsync(() => ContentDialogGate.ShowAsync(dialog));
             return (result == ContentDialogResult.Primary, restartBox.IsChecked == true);
         }
         catch (Exception ex)

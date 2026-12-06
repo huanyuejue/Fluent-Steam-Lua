@@ -431,7 +431,7 @@ public partial class App : Application
                 lines.Add(L.Get("Bridge_UpdatedRestartSteam"));
             }
 
-            await new ContentDialog
+            await ContentDialogGate.ShowAsync(new ContentDialog
             {
                 Title = L.Get("Bridge_UpdatedTitle"),
                 Content = new TextBlock
@@ -443,7 +443,7 @@ public partial class App : Application
                 },
                 CloseButtonText = L.Get("App_Close"),
                 DefaultButton = ContentDialogButton.Close
-            }.ShowAsync();
+            });
         }
         catch (Exception ex)
         {
@@ -472,7 +472,7 @@ public partial class App : Application
 
         lines.Add(L.Get("Bridge_UpdatePromptConfirm"));
 
-        var result = await new ContentDialog
+        var result = await ContentDialogGate.ShowAsync(new ContentDialog
         {
             Title = L.Get("Bridge_UpdatePromptTitle"),
             Content = new TextBlock
@@ -485,7 +485,7 @@ public partial class App : Application
             PrimaryButtonText = L.Get("Bridge_UpdatePromptAccept"),
             CloseButtonText = L.Get("Bridge_UpdatePromptLater"),
             DefaultButton = ContentDialogButton.Primary
-        }.ShowAsync();
+        });
 
         return result == ContentDialogResult.Primary;
     }
@@ -630,7 +630,7 @@ public partial class App : Application
         if (result.HasUpdate)
             dialog.SecondaryButtonText = L.Get("App_OpenDownloadPage");
 
-        var dialogResult = await dialog.ShowAsync();
+        var dialogResult = await ContentDialogGate.ShowAsync(dialog);
         if (dialogResult == ContentDialogResult.Secondary
             || (!result.HasUpdate && dialogResult == ContentDialogResult.Primary))
             Process.Start(new ProcessStartInfo(result.ReleaseUrl) { UseShellExecute = true });
@@ -683,7 +683,7 @@ public partial class App : Application
         };
         using var cts = new CancellationTokenSource();
         dialog.Closing += (_, _) => { try { cts.Cancel(); } catch { } };
-        var showTask = dialog.ShowAsync();
+        var showTask = ContentDialogGate.ShowAsync(dialog);
 
         var status = new Progress<string>(msg => statusText.Text = msg);
         var progress = new Progress<int>(pct =>
