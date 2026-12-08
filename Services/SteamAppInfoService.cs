@@ -198,7 +198,7 @@ public sealed class SteamAppInfoService : ISteamAppInfoService, IDisposable
                     result.AppName = kv["common"]?["name"]?.AsString() ?? $"App {appId}";
 
                     // depot 的 dlcappid 标记该仓库归属哪个 DLC app：listofdlc 会被服务端截断，
-                    // 两路都收再合并才完整；先攒着，等 listofdlc 读完再按固定顺序补齐
+                    // 先攒着，等 listofdlc 读完再按固定顺序补充可从仓库映射到的条目
                     var dlcFromDepots = new List<int>();
                     var dlcFromDepotsSeen = new HashSet<int>();
 
