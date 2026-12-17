@@ -282,12 +282,20 @@ public class SteamDepotService : ISteamDepotService
             if (!data.TryGetProperty(appId.ToString(), out var app)) return null;
 
             var result = new DepotQueryResult { AppId = appId };
+            var isGame = false;
 
-            if (app.TryGetProperty("common", out var common) && common.TryGetProperty("name", out var name))
-                result.AppName = name.GetString() ?? $"App {appId}";
+            if (app.TryGetProperty("common", out var common))
+            {
+                if (common.TryGetProperty("name", out var name))
+                    result.AppName = name.GetString() ?? $"App {appId}";
+                isGame = common.TryGetProperty("type", out var type)
+                    && type.ValueKind == JsonValueKind.String
+                    && string.Equals(type.GetString(), "game", StringComparison.OrdinalIgnoreCase);
+            }
 
             // depot 上的 dlcappid 标记该仓库属于哪个 DLC app：Steam 的 extended.listofdlc
-            // 会被服务端截断，DLC 多的游戏会缺失，两路都收再合并才完整
+            // 会被服务端截断，DLC 多的游戏会缺失；这里先合并能从仓库映射到的条目，
+            // 主游戏达到截断阈值后再用 Steam 商店分页补充无独立 depot 的 DLC
             var dlcFromDepots = new List<int>();
             var dlcFromDepotsSeen = new HashSet<int>();
             if (app.TryGetProperty("depots", out var depots))
@@ -388,7 +396,28 @@ public class SteamDepotService : ISteamDepotService
                 }
             }
 
+            // PICS listofdlc tops out at 64 entries. Only enumerate the Store catalog for
+            // saturated base-game lists; QueryAppAsync also handles individual DLC lookups.
+            if (isGame && result.DlcAppIds.Count >= 64)
+            {
+                var storeDlcIds = await QueryStoreDlcAppIdsAsync(appId, ct);
+                var added = 0;
+                var seen = new HashSet<int>(result.DlcAppIds);
+                foreach (var dlcId in storeDlcIds)
+                    if (seen.Add(dlcId))
+                    {
+                        result.DlcAppIds.Add(dlcId);
+                        added++;
+                    }
+                if (added > 0)
+                    LogService.Info(L.Get("LogCat_Home"), L.Get("Depot_StoreDlcAdded", added, appId));
+            }
+
             return result;
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
@@ -399,6 +428,72 @@ public class SteamDepotService : ISteamDepotService
         catch (Exception ex)
         {
             throw new InvalidOperationException(L.Get("Depot_QueryFailed", appId, ex.Message), ex);
+        }
+    }
+
+    private async Task<List<int>> QueryStoreDlcAppIdsAsync(int appId, CancellationToken ct)
+    {
+        var dlcAppIds = new List<int>();
+        try
+        {
+            var pageUrl = $"https://store.steampowered.com/dlc/{appId}/";
+            var pageHtml = await _httpClientProvider.SendWithProxyRetryAsync(
+                "steam-store-dlc",
+                TimeSpan.FromSeconds(15),
+                client => client.GetStringAsync(pageUrl, ct),
+                HttpHeaderHelper.ConfigureBrowser,
+                maxAttempts: 1);
+            var baseUrlMatch = Regex.Match(pageHtml, @"var g_strCuratorBaseURL = ""([^""]+)"";");
+            if (!baseUrlMatch.Success)
+                throw new InvalidDataException("Steam Store DLC page has no paging URL");
+
+            var baseUrlText = JsonSerializer.Deserialize<string>($"\"{baseUrlMatch.Groups[1].Value}\"")
+                ?? throw new InvalidDataException("Steam Store returned an empty DLC paging URL");
+            if (!Uri.TryCreate(baseUrlText, UriKind.Absolute, out var baseUrl)
+                || baseUrl.Scheme != Uri.UriSchemeHttps
+                || !baseUrl.Host.Equals("store.steampowered.com", StringComparison.OrdinalIgnoreCase)
+                || !baseUrl.AbsolutePath.StartsWith($"/dlc/{appId}/", StringComparison.Ordinal))
+                throw new InvalidDataException("Steam Store returned an invalid DLC paging URL");
+
+            var seen = new HashSet<int>();
+            for (var start = 0; ;)
+            {
+                var requestUrl = new Uri(baseUrl,
+                    $"ajaxgetfilteredrecommendations/render/?start={start}&count=100&sort=newreleases&tagids=&app_types=dlc&curations=&reset=false&l=english&cc=us");
+                var response = await _httpClientProvider.SendWithProxyRetryAsync(
+                    "steam-store-dlc",
+                    TimeSpan.FromSeconds(15),
+                    client => client.GetStringAsync(requestUrl, ct),
+                    HttpHeaderHelper.ConfigureBrowser,
+                    maxAttempts: 1);
+                using var responseDoc = JsonDocument.Parse(response);
+                var root = responseDoc.RootElement;
+                if (root.GetProperty("success").GetInt32() != 1)
+                    throw new InvalidDataException("Steam Store rejected the DLC page request");
+
+                var totalCount = root.GetProperty("total_count").GetInt32();
+                var pageSize = int.Parse(root.GetProperty("pagesize").ToString(), System.Globalization.CultureInfo.InvariantCulture);
+                if (pageSize <= 0)
+                    throw new InvalidDataException("Steam Store returned an invalid DLC page size");
+
+                var resultsHtml = root.GetProperty("results_html").GetString()!;
+                foreach (Match match in Regex.Matches(resultsHtml, @"data-ds-appid=""(\d+)"""))
+                    if (int.TryParse(match.Groups[1].Value, out var dlcAppId) && seen.Add(dlcAppId))
+                        dlcAppIds.Add(dlcAppId);
+
+                if (start + pageSize >= totalCount)
+                    return dlcAppIds;
+                start += pageSize;
+            }
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            LogService.Warn(L.Get("LogCat_Home"), L.Get("Depot_StoreDlcQueryFailed", appId, ex.Message));
+            return new List<int>();
         }
     }
 

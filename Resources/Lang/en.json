@@ -1448,6 +1448,8 @@
   "Depot_NoLocalToken": "AppID {0} has no local token, skipping fallback",
   "Depot_QueryTimeout": "Depot API timed out ({0}s no response): api.steamcmd.net unreachable, check network or proxy",
   "Depot_QueryFailed": "Failed to query AppID {0}: {1}",
+  "Depot_StoreDlcAdded": "Steam Store paging added {0} DLC entries for AppID {1}",
+  "Depot_StoreDlcQueryFailed": "Steam Store DLC query failed for AppID {0}; kept the existing list: {1}",
   "Depot_ReadTokenFailed": "Failed to read local token file: {0}",
   "Depot_SkippedDlc": "DLC import unchecked, skipped {0} DLC depots",
   "Depot_SkippedKeyless": "These DLCs have depots but no recorded keys, skipped (update key cache and retry): {0}",

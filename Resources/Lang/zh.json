@@ -1448,6 +1448,8 @@
   "Depot_NoLocalToken": "AppID {0} 本地无 token，跳过兜底",
   "Depot_QueryTimeout": "请求仓库接口超时（{0} 秒无响应）：api.steamcmd.net 连接超时，请检查网络或开启代理后重试",
   "Depot_QueryFailed": "查询 AppID {0} 失败：{1}",
+  "Depot_StoreDlcAdded": "Steam 商店分页为 AppID {1} 补充了 {0} 个 DLC",
+  "Depot_StoreDlcQueryFailed": "查询 AppID {0} 的 Steam 商店 DLC 列表失败，保留现有结果：{1}",
   "Depot_ReadTokenFailed": "读取本地 token 文件失败: {0}",
   "Depot_SkippedDlc": "未勾选 DLC入库，已跳过 {0} 个 DLC 关联仓库",
   "Depot_SkippedKeyless": "以下 DLC 有仓库但密钥仓库未收录，已跳过（更新密钥缓存后重新入库）：{0}",
