@@ -756,7 +756,7 @@ public class SteamDepotService : ISteamDepotService
     // Chinese names prefer Heybox; English names prefer the localized Store response.
     private async Task<string> TryGetDisplayNameAsync(int appId, string steamcmdName, CancellationToken ct)
     {
-        if (LocalizationService.Instance.CurrentLanguage != "zh")
+        if (!LocalizationService.IsChinese(LocalizationService.Instance.CurrentLanguage))
             return await TryGetStoreNameAsync(appId, steamcmdName, ct);
 
         try
@@ -1045,7 +1045,7 @@ public class SteamDepotService : ISteamDepotService
 
     private async Task<string> TryGetStoreNameAsync(int appId, string fallbackName, CancellationToken ct)
     {
-        var language = LocalizationService.Instance.CurrentLanguage == "zh" ? "schinese" : "english";
+        var language = LocalizationService.ToSteamLanguage(LocalizationService.Instance.CurrentLanguage);
         try
         {
             var json = await _httpClientProvider.SendWithProxyRetryAsync(

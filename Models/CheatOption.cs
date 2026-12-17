@@ -14,7 +14,7 @@ public class CheatOption : INotifyPropertyChanged
     public string ChineseDescription { get; set; } = string.Empty;
 
     [JsonIgnore]
-    public string DisplayDescription => LocalizationService.Instance.CurrentLanguage == "zh"
+    public string DisplayDescription => LocalizationService.IsChinese(LocalizationService.Instance.CurrentLanguage)
         ? FirstNonempty(ChineseDescription, Description, EnglishDescription)
         : !string.IsNullOrWhiteSpace(EnglishDescription) ? EnglishDescription
         : !TrainerExeParser.HasChinese(Description) && !string.IsNullOrWhiteSpace(Description) ? Description

@@ -344,7 +344,7 @@ public class SteamApiService : ISteamApiService
 	private async Task<(string? HeaderUrl, string? HeiheCover)> FetchMetaSectionAsync(
 		GameInfo game, bool needName, bool needCover, CancellationToken cancellationToken, string language)
 	{
-		var useChinese = language == "zh";
+		var useChinese = LocalizationService.IsChinese(language);
 		await _metaGate.WaitAsync(cancellationToken);
 		string? headerUrl = null;
 		string? heiheCover = null;

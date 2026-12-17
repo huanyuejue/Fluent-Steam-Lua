@@ -86,7 +86,7 @@ public partial class AppIdQueryViewModel : ObservableObject, IDisposable
             List<HeiHeGame> found;
             try
             {
-                found = (language == "zh" ? await SteamDbKeylolService.SearchByNameAsync(keyword, ct) : new List<HeiHeGame>())
+                found = (LocalizationService.IsChinese(language) ? await SteamDbKeylolService.SearchByNameAsync(keyword, ct) : new List<HeiHeGame>())
                     .Where(g => !IsNonGameType(g.Type))
                     .ToList();
             }
@@ -99,8 +99,11 @@ public partial class AppIdQueryViewModel : ObservableObject, IDisposable
             // 商店兜底：中文区 + 英文区各一次
             if (found.Count == 0)
             {
-                foreach (var (cc, lang) in language == "zh"
-                    ? new[] { ("cn", "schinese"), ("us", "english") } : new[] { ("us", "english") })
+                foreach (var (cc, lang) in LocalizationService.IsTraditional(language)
+                    ? new[] { ("tw", "tchinese"), ("us", "english") }
+                    : LocalizationService.IsChinese(language)
+                        ? new[] { ("cn", "schinese"), ("us", "english") }
+                        : new[] { ("us", "english") })
                 {
                     ct.ThrowIfCancellationRequested();
                     try
@@ -158,7 +161,7 @@ public partial class AppIdQueryViewModel : ObservableObject, IDisposable
             ct.ThrowIfCancellationRequested();
             try
             {
-                var url = $"https://store.steampowered.com/api/appdetails?appids={id}&l={(language == "zh" ? "schinese" : "english")}";
+                var url = $"https://store.steampowered.com/api/appdetails?appids={id}&l={LocalizationService.ToSteamLanguage(language)}";
                 var json = await _httpClientProvider.SendWithProxyRetryAsync(
                     "crack-appid-detail", TimeSpan.FromSeconds(8),
                     client => client.GetStringAsync(url, ct));

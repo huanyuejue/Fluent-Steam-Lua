@@ -1080,7 +1080,7 @@ namespace SteamLuaManager.ViewModels;
 						string? displayName = null;
 						try
 						{
-							if (LocalizationService.Instance.CurrentLanguage == "zh")
+							if (LocalizationService.IsChinese(LocalizationService.Instance.CurrentLanguage))
 							{
 								var (heiName, _, _) = await XiaoHeiHeService.GetGameDetailAsync(dlc.AppId, innerCt);
 								if (!string.IsNullOrWhiteSpace(heiName))

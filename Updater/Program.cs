@@ -13,7 +13,7 @@ using SteamLuaManager.Services;
 
 var opts = ParseArgs(args);
 // The updater is a separate process; recover the app's saved language before any dialog.
-var language = CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "zh" ? "zh" : "en";
+var language = LocalizationService.GetSystemLanguage();
 try
 {
     if (opts.TryGetValue("--target", out var settingsDir))

@@ -1,6 +1,6 @@
 {
   "Settings_Language": "语言",
-  "Settings_LanguageDesc": "界面显示语言，切换即时生效",
+  "Settings_LanguageDesc": "界面显示语言，切换即时生效 / Interface language, takes effect immediately",
   "Settings_LanguageChanged": "界面语言已切换",
   "Settings_SteamNotFound": "未检测到Steam",
   "Settings_NotConfigured": "未配置",

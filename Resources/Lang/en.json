@@ -1,6 +1,6 @@
 {
   "Settings_Language": "Language",
-  "Settings_LanguageDesc": "UI language, applies instantly",
+  "Settings_LanguageDesc": "Interface language, takes effect immediately",
   "Settings_LanguageChanged": "UI language switched",
   "Settings_SteamNotFound": "Steam not detected",
   "Settings_NotConfigured": "Not configured",

@@ -18,7 +18,8 @@ public sealed class LocalizationService : INotifyPropertyChanged
     // 显示名固定用该语言自称，不随当前语言变化，方便用户认出
     public static readonly IReadOnlyList<LanguageOption> SupportedLanguages = new[]
     {
-        new LanguageOption("zh", "中文"),
+        new LanguageOption("zh", "简体中文"),
+        new LanguageOption("zh-Hant", "繁體中文"),
         new LanguageOption("en", "English"),
     };
 
@@ -53,10 +54,29 @@ public sealed class LocalizationService : INotifyPropertyChanged
         !string.IsNullOrWhiteSpace(code) &&
         SupportedLanguages.Any(l => l.Code.Equals(code, StringComparison.OrdinalIgnoreCase));
 
-    // Use the Windows display language, without changing number/date formatting.
-    // All Chinese locales share the Chinese translation; other locales use English.
-    public static string GetSystemLanguage() =>
-        CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "zh" ? "zh" : "en";
+    // 跟着 Windows 显示语言走，区分简繁；其它语言用英文
+    public static string GetSystemLanguage()
+    {
+        var ui = CultureInfo.CurrentUICulture;
+        if (ui.TwoLetterISOLanguageName != "zh") return "en";
+        var name = ui.Name;
+        return name.Contains("Hant", StringComparison.OrdinalIgnoreCase)
+               || name.EndsWith("-TW", StringComparison.OrdinalIgnoreCase)
+               || name.EndsWith("-HK", StringComparison.OrdinalIgnoreCase)
+               || name.EndsWith("-MO", StringComparison.OrdinalIgnoreCase)
+            ? "zh-Hant" : "zh";
+    }
+
+    // 中文界面（简体或繁体）都算中文：中文游戏名、中文搜索等数据源按中文处理
+    public static bool IsChinese(string? code) =>
+        !string.IsNullOrEmpty(code) && code.StartsWith("zh", StringComparison.OrdinalIgnoreCase);
+
+    public static bool IsTraditional(string? code) =>
+        string.Equals(code, "zh-Hant", StringComparison.OrdinalIgnoreCase);
+
+    // 界面语言对应的 Steam 语言代号（请求商店名称、成就等用）
+    public static string ToSteamLanguage(string? code) =>
+        IsTraditional(code) ? "tchinese" : IsChinese(code) ? "schinese" : "english";
 
     public static string Normalize(string? code)
     {

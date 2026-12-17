@@ -13,7 +13,7 @@ public sealed class TrainerMetadata
     public List<CheatOption> Options { get; set; } = new();
 
     [System.Text.Json.Serialization.JsonIgnore]
-    public string DisplayGameName => LocalizationService.Instance.CurrentLanguage == "zh"
+    public string DisplayGameName => LocalizationService.IsChinese(LocalizationService.Instance.CurrentLanguage)
         ? FirstNonempty(ChineseGameName, OriginalGameName, EnglishGameName)
         : FirstNonempty(EnglishGameName, TrainerExeParser.HasChinese(OriginalGameName) ? "" : OriginalGameName);
 

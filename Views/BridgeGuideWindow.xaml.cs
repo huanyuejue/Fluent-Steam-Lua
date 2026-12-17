@@ -390,7 +390,7 @@ public partial class BridgeGuideWindow : Window
                 || !name.EndsWith("__", StringComparison.Ordinal)) return L.Get("Bridge_ExtName");
 
             var key = name[6..^2];
-            var language = LocalizationService.Instance.CurrentLanguage == "zh" ? "zh_CN" : "en";
+            var language = LocalizationService.IsChinese(LocalizationService.Instance.CurrentLanguage) ? "zh_CN" : "en";
             var messages = System.IO.Path.Combine(_extensionDir, "_locales", language, "messages.json");
             if (!System.IO.File.Exists(messages)) return L.Get("Bridge_ExtName");
             using var localized = System.Text.Json.JsonDocument.Parse(System.IO.File.ReadAllText(messages));

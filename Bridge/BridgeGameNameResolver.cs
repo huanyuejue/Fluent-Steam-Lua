@@ -16,12 +16,14 @@ internal sealed class BridgeGameNameResolver
         var language = BridgeLocalization.Language;
         try
         {
-            var steamLanguage = language == "zh" ? "schinese" : "english";
-            var country = language == "zh" ? "cn" : "us";
+            var steamLanguage = LocalizationService.ToSteamLanguage(language);
+            var country = LocalizationService.IsTraditional(language) ? "tw" : LocalizationService.IsChinese(language) ? "cn" : "us";
             var client = _http.GetClient("BridgeNames-" + language, TimeSpan.FromSeconds(8), c =>
             {
                 c.DefaultRequestHeaders.AcceptLanguage.Clear();
-                c.DefaultRequestHeaders.AcceptLanguage.ParseAdd(language == "zh" ? "zh-CN,zh;q=0.9" : "en-US,en;q=0.9");
+                c.DefaultRequestHeaders.AcceptLanguage.ParseAdd(
+                    LocalizationService.IsTraditional(language) ? "zh-TW,zh;q=0.9"
+                    : LocalizationService.IsChinese(language) ? "zh-CN,zh;q=0.9" : "en-US,en;q=0.9");
             });
             using var response = await client.GetAsync(
                 $"https://store.steampowered.com/api/appdetails?appids={appId}&l={steamLanguage}&cc={country}&filters=basic", ct);

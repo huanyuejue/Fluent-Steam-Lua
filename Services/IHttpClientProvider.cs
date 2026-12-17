@@ -232,9 +232,11 @@ public sealed class HttpClientProvider : IHttpClientProvider, IDisposable
                 "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36");
         client.DefaultRequestHeaders.Accept.ParseAdd("text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8");
         client.DefaultRequestHeaders.AcceptLanguage.ParseAdd(
-            LocalizationService.Instance.CurrentLanguage == "zh"
-                ? "zh-CN,zh;q=0.9,en;q=0.8"
-                : "en-US,en;q=0.9");
+            LocalizationService.IsTraditional(LocalizationService.Instance.CurrentLanguage)
+                ? "zh-TW,zh;q=0.9,en;q=0.8"
+                : LocalizationService.IsChinese(LocalizationService.Instance.CurrentLanguage)
+                    ? "zh-CN,zh;q=0.9,en;q=0.8"
+                    : "en-US,en;q=0.9");
 
         return client;
     }

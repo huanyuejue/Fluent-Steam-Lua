@@ -43,9 +43,11 @@ public partial class ScriptDownloadViewModel : ObservableObject, IDisposable
 
     // Chinese search retains its English fallback; English requests English names.
     private static (string Cc, string Lang)[] StoreSearchLocales(string language) =>
-        language == "zh"
-            ? new[] { ("cn", "schinese"), ("us", "english") }
-            : new[] { ("us", "english") };
+        LocalizationService.IsTraditional(language)
+            ? new[] { ("tw", "tchinese"), ("us", "english") }
+            : LocalizationService.IsChinese(language)
+                ? new[] { ("cn", "schinese"), ("us", "english") }
+                : new[] { ("us", "english") };
 
     [ObservableProperty]
     private string _gameId = string.Empty;
@@ -251,7 +253,7 @@ public partial class ScriptDownloadViewModel : ObservableObject, IDisposable
     private async Task RefreshRankingNamesAsync()
     {
         try { _rankingNamesCts?.Cancel(); } catch { }
-        if (_disposed || LocalizationService.Instance.CurrentLanguage == "zh") return;
+        if (_disposed || LocalizationService.IsChinese(LocalizationService.Instance.CurrentLanguage)) return;
 
         // Resolve only the displayed cards, retaining successful names across
         // language switches without fetching or reshuffling the ranking again.
@@ -541,7 +543,7 @@ public partial class ScriptDownloadViewModel : ObservableObject, IDisposable
             {
                 // Heybox supplies Chinese names; English uses the localized Steam Store.
                 (string? name, string? headerImage, string releaseDate) = (null, null, "");
-                if (language == "zh")
+                if (LocalizationService.IsChinese(language))
                     (name, headerImage, releaseDate) = await XiaoHeiHeService.GetGameDetailAsync(appId, cts.Token);
                 if (name == null)
                     (name, headerImage, releaseDate) = await GetAppNameAsync(appId, cts.Token, language);
@@ -612,8 +614,10 @@ public partial class ScriptDownloadViewModel : ObservableObject, IDisposable
         // Follow the app language, with English fallback for Chinese requests.
         // Steam 会对合服/改 ID 的游戏返回重定向后的 AppID 做 key，
         // 精确 key 命中失败时取首个 success 项（如 3669870 返回的 key 是 4760190）
-        foreach (var lang in (language ?? LocalizationService.Instance.CurrentLanguage) == "zh"
-                     ? new[] { "schinese", "english" } : new[] { "english" })
+        var nameLanguage = language ?? LocalizationService.Instance.CurrentLanguage;
+        foreach (var lang in LocalizationService.IsTraditional(nameLanguage)
+                     ? new[] { "tchinese", "english" }
+                     : LocalizationService.IsChinese(nameLanguage) ? new[] { "schinese", "english" } : new[] { "english" })
         {
             try
             {
@@ -677,7 +681,7 @@ public partial class ScriptDownloadViewModel : ObservableObject, IDisposable
     {
         // 中文名搜索走 keylol 的 Steam 数据库镜像：小黑盒搜索已加登录校验不可用，
         // 它同样返回中文名，且不需要登录
-        var heiHe = language == "zh"
+        var heiHe = LocalizationService.IsChinese(language)
             ? await SteamDbKeylolService.SearchByNameAsync(name, ct) : new List<HeiHeGame>();
         ct.ThrowIfCancellationRequested();
         if (heiHe.Count > 0)

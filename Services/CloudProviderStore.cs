@@ -772,7 +772,7 @@ public sealed class CloudProviderStore
         };
         if (key != null) return L.Get(key);
         if (string.IsNullOrWhiteSpace(message) ||
-            (LocalizationService.Instance.CurrentLanguage != "zh" &&
+            (!LocalizationService.IsChinese(LocalizationService.Instance.CurrentLanguage) &&
              message.Any(c => c is >= '\u3400' and <= '\u9fff')))
             return L.Get("Cloud_ProviderRequestFailed");
         return message;

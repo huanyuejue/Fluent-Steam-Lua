@@ -270,7 +270,7 @@ public sealed class SteamAchievementService : ISteamAchievementService
 
         try
         {
-            var language = LocalizationService.Instance.CurrentLanguage == "zh" ? "schinese" : "english";
+            var language = LocalizationService.ToSteamLanguage(LocalizationService.Instance.CurrentLanguage);
 
             var schema = LoadSchema(_steamPath, appId, language);
             if (schema == null)
@@ -367,7 +367,7 @@ public sealed class SteamAchievementService : ISteamAchievementService
     {
         var steamPath = Steam.GetInstallPath();
         if (string.IsNullOrEmpty(steamPath)) return new();
-        var steamLanguage = (language ?? LocalizationService.Instance.CurrentLanguage) == "zh" ? "schinese" : "english";
+        var steamLanguage = LocalizationService.ToSteamLanguage(language ?? LocalizationService.Instance.CurrentLanguage);
         return LoadSchema(steamPath, appId, steamLanguage)?.AchievementDefinitions ?? new();
     }
 

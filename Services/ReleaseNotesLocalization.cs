@@ -21,6 +21,7 @@ public static class ReleaseNotesLocalization
     {
         if (string.IsNullOrWhiteSpace(body)) return "";
         language = LocalizationService.Normalize(language ?? LocalizationService.Instance.CurrentLanguage);
+        var headingLanguage = LocalizationService.IsTraditional(language) ? "zh" : language;
         var lines = body.Replace("\r\n", "\n").Split('\n');
         var headings = new List<Heading>();
         for (var i = 0; i < lines.Length; i++)
@@ -31,7 +32,7 @@ public static class ReleaseNotesLocalization
             headings.Add(new Heading(i, match.Groups[1].Length, title, HeadingLanguage(title), IsNotesHeading(title)));
         }
 
-        foreach (var heading in headings.Where(h => h.Language == language))
+        foreach (var heading in headings.Where(h => h.Language == headingLanguage))
         {
             // A bare English/中文 subheading is a language section only inside
             // the release notes, never an unrelated installation section.

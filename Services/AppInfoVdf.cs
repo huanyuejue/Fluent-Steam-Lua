@@ -92,7 +92,7 @@ public static class AppInfoVdf
     }
 
     private static List<AppEntry> SelectNames(List<AppEntry> entries, string language) =>
-        entries.Select(e => language == "zh" && !string.IsNullOrWhiteSpace(e.ChineseName)
+        entries.Select(e => LocalizationService.IsChinese(language) && !string.IsNullOrWhiteSpace(e.ChineseName)
             ? e with { Name = e.ChineseName } : e).ToList();
 
     private static List<AppEntry> ParseUncached(string path)
