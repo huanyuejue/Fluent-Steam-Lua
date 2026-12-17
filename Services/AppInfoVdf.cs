@@ -6,13 +6,16 @@ using System.Text;
 namespace SteamLuaManager.Services;
 
 /// <summary>
-/// 解析 Steam 的 appinfo.vdf（V40/V41 二进制格式）。
-/// V40：key 为内联 null 结尾字符串；V41：key 为 u32 索引，映射到文件尾部的字符串表。
+/// 解析 Steam 的 appinfo 缓存（V40/V41 单文件与 V42 分片目录）。
+/// V40：key 为内联 null 结尾字符串；V41/V42：key 为 u32 索引，映射到字符串表。
+/// V42 起 Steam 把单个 appinfo.vdf 拆成 appcache\appinfo\appinfo_XX.vdf 的多个分片。
 /// </summary>
 public static class AppInfoVdf
 {
     private const uint MagicV40 = 0x07564428;
     private const uint MagicV41 = 0x07564429;
+    private const uint MagicV42 = 0x0756442A;
+    private const int ShardHeaderSize = 44;
     private const int EntryMetadataSize = 60;
     private const int MaxDepth = 64;
 
@@ -28,6 +31,18 @@ public static class AppInfoVdf
     private static long _cachedLength;
     private static List<AppEntry>? _cachedEntries;
 
+    /// <summary>
+    /// 给出当前 appinfo 缓存的位置：新版 Steam 拆成了分片目录，旧版是单个文件，
+    /// 两者都可能存在。找不到返回 null。
+    /// </summary>
+    public static string? ResolvePath(string steamPath)
+    {
+        var shardDir = Path.Combine(steamPath, "appcache", "appinfo");
+        if (Directory.Exists(shardDir)) return shardDir;
+        var legacyFile = Path.Combine(steamPath, "appcache", "appinfo.vdf");
+        return File.Exists(legacyFile) ? legacyFile : null;
+    }
+
     public static List<AppEntry> Parse(string path, string? language = null)
     {
         language ??= LocalizationService.Instance.CurrentLanguage;
@@ -35,10 +50,25 @@ public static class AppInfoVdf
         long length;
         try
         {
-            var fi = new FileInfo(path);
-            if (!fi.Exists) return new List<AppEntry>();
-            mtime = fi.LastWriteTime;
-            length = fi.Length;
+            if (Directory.Exists(path))
+            {
+                // 分片各自独立写入，目录时间戳不随文件内容变化，按文件汇总一个签名
+                mtime = DateTime.MinValue;
+                length = 0;
+                foreach (var file in Directory.EnumerateFiles(path, "appinfo_*.vdf"))
+                {
+                    var fi = new FileInfo(file);
+                    length += fi.Length;
+                    if (fi.LastWriteTime > mtime) mtime = fi.LastWriteTime;
+                }
+            }
+            else
+            {
+                var fi = new FileInfo(path);
+                if (!fi.Exists) return new List<AppEntry>();
+                mtime = fi.LastWriteTime;
+                length = fi.Length;
+            }
         }
         catch
         {
@@ -67,6 +97,17 @@ public static class AppInfoVdf
 
     private static List<AppEntry> ParseUncached(string path)
     {
+        if (Directory.Exists(path))
+        {
+            var shardResult = new List<AppEntry>();
+            foreach (var file in Directory.EnumerateFiles(path, "appinfo_*.vdf"))
+            {
+                try { ParseShard(file, shardResult); }
+                catch { /* 单个分片损坏不影响其它分片 */ }
+            }
+            return shardResult;
+        }
+
         var result = new List<AppEntry>();
         if (!File.Exists(path)) return result;
 
@@ -114,6 +155,59 @@ public static class AppInfoVdf
         return result;
     }
 
+    // V42 分片：头 44 字节后依次是索引、字符串表和 payload 区。
+    // 索引每条 16 字节头 + summary；payload 前 20 字节是哈希，之后才是和 V41 同款的 KV 数据。
+    private static void ParseShard(string path, List<AppEntry> result)
+    {
+        using var fs = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+        if (fs.Length < ShardHeaderSize) return;
+
+        var magic = ReadU32(fs);
+        ReadU32(fs);                                // universe
+        if (magic != MagicV42) return;
+
+        ReadU32(fs);                                // 分片序号
+        ReadU32(fs);                                // 分片总数
+        var appCount = ReadU32(fs);
+        var indexSize = ReadU32(fs);
+        var stringCount = ReadU32(fs);
+        var stringTableSize = ReadU32(fs);
+        ReadU32(fs);                                // payload 区大小
+        ReadU32(fs);                                // 索引与字符串表的校验和
+        ReadU32(fs);                                // 头部校验和
+
+        var indexOffset = fs.Position;
+        var stringTableOffset = indexOffset + indexSize;
+        var dataStart = stringTableOffset + stringTableSize;
+        if (indexSize == 0 || appCount == 0 || (long)appCount * 16 > indexSize ||
+            stringTableOffset > fs.Length || dataStart > fs.Length) return;
+
+        fs.Position = stringTableOffset;
+        var strings = ReadStringTable(fs, stringCount);
+
+        fs.Position = indexOffset;
+        for (var i = 0; i < appCount; i++)
+        {
+            var appId = ReadU32(fs);
+            var dataOffset = ReadU32(fs);
+            var dataSize = ReadU32(fs);
+            var summarySize = ReadU32(fs);
+            var nextEntry = fs.Position + summarySize;
+
+            var payloadStart = dataStart + dataOffset + 20;   // 跳过二进制数据哈希
+            var payloadLength = (long)dataSize - 20;
+            if (payloadLength > 0 && payloadStart + payloadLength <= fs.Length)
+            {
+                fs.Position = payloadStart;
+                var payload = ReadBytes(fs, payloadLength);
+                var (type, name, chineseName) = ParsePayload(payload, strings);
+                result.Add(new AppEntry(appId, type, name) { ChineseName = chineseName });
+            }
+
+            fs.Position = nextEntry;
+        }
+    }
+
     private static (string? Type, string? Name, string? ChineseName) ParsePayload(byte[] payload, List<string>? strings)
     {
         using var ms = new MemoryStream(payload);
@@ -139,6 +233,15 @@ public static class AppInfoVdf
             {
                 type = FindValue(child.Children, "type");
                 name = FindValue(child.Children, "name");
+
+                // V42 把多语言名字挪进了 common.name_localized，语言名直接作 key
+                var localized = FindChild(child.Children, "name_localized");
+                if (localized?.Children != null)
+                {
+                    enName = FindValue(localized.Children, "english");
+                    zhName = FindValue(localized.Children, "schinese")
+                        ?? FindValue(localized.Children, "tchinese");
+                }
             }
             else if (string.Equals(child.Name, "localization", StringComparison.OrdinalIgnoreCase))
             {
@@ -233,6 +336,19 @@ public static class AppInfoVdf
             return index < (uint)strings.Count ? strings[(int)index] : null;
         }
         return ReadNullString(s);
+    }
+
+    // V42 的字符串个数写在分片头里，没有 V41 那种前置计数
+    private static List<string> ReadStringTable(Stream s, uint count)
+    {
+        var result = new List<string>((int)Math.Min(count, 1_000_000));
+        for (var i = 0u; i < count && s.Position < s.Length; i++)
+        {
+            var value = ReadNullString(s);
+            if (value == null) break;
+            result.Add(value);
+        }
+        return result;
     }
 
     private static List<string> ReadStringTable(Stream s, long offset)

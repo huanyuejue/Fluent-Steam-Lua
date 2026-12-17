@@ -180,8 +180,8 @@ public sealed class SteamTicketExtractor
             var steamPath = _steamPathService.DetectSteamPath();
             if (string.IsNullOrEmpty(steamPath)) return null;
 
-            var appInfoPath = Path.Combine(steamPath, "appcache", "appinfo.vdf");
-            if (!File.Exists(appInfoPath)) return null;
+            var appInfoPath = AppInfoVdf.ResolvePath(steamPath);
+            if (appInfoPath == null) return null;
 
             var names = LoadAppInfoNames(appInfoPath);
             if (names != null && names.TryGetValue(appId, out var name) && !string.IsNullOrWhiteSpace(name))
@@ -208,9 +208,23 @@ public sealed class SteamTicketExtractor
         return null;
     }
 
+    // 分片目录的时间戳不随分片内容变化，取最新写入的分片时间
+    private static DateTime GetAppInfoLastWriteUtc(string path)
+    {
+        if (!Directory.Exists(path)) return File.GetLastWriteTimeUtc(path);
+
+        var latest = DateTime.MinValue;
+        foreach (var file in Directory.EnumerateFiles(path, "appinfo_*.vdf"))
+        {
+            var time = File.GetLastWriteTimeUtc(file);
+            if (time > latest) latest = time;
+        }
+        return latest;
+    }
+
     private Dictionary<uint, string>? LoadAppInfoNames(string appInfoPath)
     {
-        var lastWrite = File.GetLastWriteTimeUtc(appInfoPath);
+        var lastWrite = GetAppInfoLastWriteUtc(appInfoPath);
         if (_cachedAppInfoNames != null &&
             _cachedAppInfoPath == appInfoPath &&
             _cachedAppInfoTime == lastWrite)

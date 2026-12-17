@@ -202,10 +202,10 @@ public sealed class SteamAchievementService : ISteamAchievementService
 
             try
             {
-                var appInfoPath = Path.Combine(_steamPath, "appcache", "appinfo.vdf");
-                if (File.Exists(appInfoPath) == false)
+                var appInfoPath = AppInfoVdf.ResolvePath(_steamPath);
+                if (appInfoPath == null)
                 {
-                    LastError = L.Get("Svc_AchAppInfoMissing", appInfoPath);
+                    LastError = L.Get("Svc_AchAppInfoMissing", Path.Combine(_steamPath, "appcache", "appinfo.vdf"));
                     return result;
                 }
 
@@ -375,7 +375,8 @@ public sealed class SteamAchievementService : ISteamAchievementService
     {
         var steamPath = Steam.GetInstallPath();
         if (string.IsNullOrEmpty(steamPath)) return null;
-        return AppInfoVdf.Parse(Path.Combine(steamPath, "appcache", "appinfo.vdf"), language)
+        var appInfoPath = AppInfoVdf.ResolvePath(steamPath);
+        return appInfoPath == null ? null : AppInfoVdf.Parse(appInfoPath, language)
             .FirstOrDefault(e => e.AppId == appId)?.Name;
     }
 
