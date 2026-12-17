@@ -21,3 +21,10 @@ public sealed record TicketImportResult(
     int AppTicketBytes,
     int ETicketBytes,
     string? Warning);
+
+/// <summary>清除注册表授权残留的结果；Removed 是实际删掉的值名。</summary>
+public sealed record TicketClearResult(
+    uint AppId,
+    bool Ok,
+    string? Error,
+    IReadOnlyList<string> Removed);

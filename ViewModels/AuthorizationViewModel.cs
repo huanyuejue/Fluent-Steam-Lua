@@ -292,6 +292,58 @@ public partial class AuthorizationViewModel : ObservableObject, IDisposable
         }
     }
 
+    // ===== 打开注册表界面 =====
+    // 填了 AppID 就直接定位到该游戏对应的项，没填打开 Apps 根项；键不存在时 regedit 自己会停在上一级
+    [RelayCommand]
+    private void OpenRegistry()
+    {
+        var id = ClearAppIdText.Trim();
+        uint appId = 0;
+        if (id.Length > 0 && (!uint.TryParse(id, out appId) || appId == 0))
+        {
+            SetStatus(InfoBarSeverity.Warning, L.Get("Auth_InvalidAppId"), L.Get("Auth_InvalidAppIdBody"));
+            return;
+        }
+
+        var path = @"HKEY_CURRENT_USER\Software\Valve\Steam\Apps";
+        if (id.Length > 0)
+            path += "\\" + appId;
+
+        if (!RegistryEditorLocator.TryOpen(path, out var error))
+            SetStatus(InfoBarSeverity.Error, L.Get("Auth_OpenRegistryFailed"), error ?? "");
+    }
+
+    // ===== 清除残留 =====
+    [ObservableProperty]
+    private string _clearAppIdText = "";
+
+    [RelayCommand]
+    private void ClearResidual()
+    {
+        var id = ClearAppIdText.Trim();
+        if (!uint.TryParse(id, out var appId) || appId == 0)
+        {
+            SetStatus(InfoBarSeverity.Warning, L.Get("Auth_InvalidAppId"), L.Get("Auth_InvalidAppIdBody"));
+            return;
+        }
+
+        try
+        {
+            var result = _authorizationService.ClearTicket(appId);
+            if (!result.Ok)
+                SetStatus(InfoBarSeverity.Error, L.Get("Auth_ClearFailed"), result.Error ?? "");
+            else if (result.Removed.Count == 0)
+                SetStatus(InfoBarSeverity.Informational, L.Get("Auth_ClearNothing"), L.Get("Auth_ClearNothingBody", appId));
+            else
+                SetStatus(InfoBarSeverity.Success, L.Get("Auth_Cleared"),
+                    L.Get("Auth_ClearedBody", appId, string.Join(", ", result.Removed)));
+        }
+        catch (Exception ex)
+        {
+            SetStatus(InfoBarSeverity.Error, L.Get("Auth_ClearFailed"), ex.Message);
+        }
+    }
+
     private async Task<bool> ConfirmRemoveLegacyAsync(uint appId)
     {
         return await _dialogService.ShowConfirmAsync(

@@ -37,6 +37,15 @@ public partial class AuthorizationView
         }
     }
 
+    private void ClearAppIdBox_KeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Enter && _viewModel != null && _viewModel.ClearResidualCommand.CanExecute(null))
+        {
+            _viewModel.ClearResidualCommand.Execute(null);
+            e.Handled = true;
+        }
+    }
+
     private void Zone_DragEnter(object sender, DragEventArgs e)
     {
         HandleDrag(e);

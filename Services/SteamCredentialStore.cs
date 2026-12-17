@@ -11,6 +11,9 @@ public sealed class SteamCredentialStore
 {
     private const string SteamKeyRoot = @"Software\Valve\Steam\Apps";
 
+    // 这三项是 Denuvo 授权在注册表里的残留：AppTicket / ETicket 是票据，SteamID 是内核校验用的账号
+    private static readonly string[] TicketValueNames = ["AppTicket", "ETicket", "SteamID"];
+
     /// <summary>注册表写入是否可用（Steam 凭据目录必须为 64 位视图，要求 64 位进程）。</summary>
     public static bool IsSupported => Environment.Is64BitProcess;
 
@@ -69,6 +72,49 @@ public sealed class SteamCredentialStore
             return rollbackError == null
                 ? (false, L.Get("Svc_CredWriteFailedRestored", ex.Message), warning)
                 : (false, L.Get("Svc_CredWriteFailedPartial", ex.Message, rollbackError), warning);
+        }
+    }
+
+    /// <summary>
+    /// 清除指定 AppID 的注册表授权残留：删掉 AppTicket / ETicket / SteamID 三个值。
+    /// 返回删掉的值名；这个 App 本来就没残留时 Removed 为空。
+    /// </summary>
+    public static (bool Ok, string? Error, List<string> Removed) ClearTickets(uint appId)
+    {
+        if (!IsSupported)
+            return (false, L.Get("Svc_CredNeed64"), new List<string>());
+
+        var removed = new List<string>();
+        try
+        {
+            using var baseKey = RegistryKey.OpenBaseKey(RegistryHive.CurrentUser, RegistryView.Registry64);
+            using var key = baseKey.OpenSubKey(GetAppsKey(appId), writable: true);
+            if (key == null)
+                return (true, null, removed);
+
+            var names = new HashSet<string>(key.GetValueNames(), StringComparer.OrdinalIgnoreCase);
+            foreach (var name in TicketValueNames)
+            {
+                if (!names.Contains(name)) continue;
+                key.DeleteValue(name, throwOnMissingValue: false);
+                removed.Add(name);
+            }
+
+            // 回读确认这几个值得真没了，别嘴上说清了值还在
+            var remaining = key.GetValueNames()
+                .Where(n => TicketValueNames.Contains(n, StringComparer.OrdinalIgnoreCase))
+                .ToList();
+            if (remaining.Count > 0)
+                return (false, L.Get("Svc_CredClearPartial", string.Join(", ", remaining)), removed);
+
+            if (removed.Count > 0)
+                Log("reg", L.Get("Svc_CredCleared", appId, string.Join(", ", removed)));
+            return (true, null, removed);
+        }
+        catch (Exception ex)
+        {
+            Log("reg", L.Get("Svc_CredClearFailedLog", appId, ex.Message));
+            return (false, ex.Message, removed);
         }
     }
 

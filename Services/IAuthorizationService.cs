@@ -60,6 +60,9 @@ public interface IAuthorizationService
     /// 两者不一致时内核会以 88500012 拒绝启动。</summary>
     TicketImportResult ImportTicket(TicketData ticket);
 
+    /// <summary>清除指定 AppID 的注册表授权残留（AppTicket / ETicket / SteamID）。</summary>
+    TicketClearResult ClearTicket(uint appId);
+
     /// <summary>通过 worker 子进程提取 AppTicket / ETicket，并落盘到 cache\denuvo\{appid}\tickets.txt。</summary>
     Task<Models.TicketExtractionResult> ExtractAsync(uint appId, CancellationToken ct = default);
 

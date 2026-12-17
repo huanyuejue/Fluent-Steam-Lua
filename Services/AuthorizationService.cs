@@ -359,6 +359,14 @@ public sealed class AuthorizationService : IAuthorizationService
             ticket.AppTicket.Length, ticket.ETicket.Length, warning);
     }
 
+    // ==================== 清除残留 ====================
+
+    public TicketClearResult ClearTicket(uint appId)
+    {
+        var (ok, error, removed) = SteamCredentialStore.ClearTickets(appId);
+        return new TicketClearResult(appId, ok, error, removed);
+    }
+
     // ==================== 提取 ====================
 
     public Task<TicketExtractionResult> ExtractAsync(uint appId, CancellationToken ct = default)
