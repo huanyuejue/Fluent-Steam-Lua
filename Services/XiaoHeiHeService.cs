@@ -1,4 +1,7 @@
+using System.Globalization;
 using System.Net.Http;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using SteamLuaManager.Models;
 
@@ -11,16 +14,19 @@ public sealed record HeiHeGame(int AppId, string Name, string CoverUrl, List<str
 
 public static class XiaoHeiHeService
 {
-    private const string DetailUrl = "https://api.xiaoheihe.cn/game/web/get_game_detail/?appid={0}";
+    private const string DetailUrl = "https://api.xiaoheihe.cn/game/get_game_infos/";
 
     private static readonly HttpClient _http = new() { Timeout = TimeSpan.FromSeconds(8) };
 
-    // appid 精确补位：只补中文名、封面与发售日期；result 为空对象判 miss
+    // 网页端的路径签名用固定字母表把路径/时间/nonce 混成 hkey，纯本地计算，不需要账号。
+    private const string SignAlphabet = "AB45STUVWZEFGJ6CH01D237IXYPQRKLMN89";
+
+    // appid 精确补位：按 AppID 查 base_infos，取中文名、封面与发售日期
     public static async Task<(string? Name, string? CoverUrl, string ReleaseDate)> GetGameDetailAsync(int appId, CancellationToken ct = default)
     {
         try
         {
-            using var resp = await _http.GetAsync(string.Format(DetailUrl, appId), ct);
+            using var resp = await _http.GetAsync(DetailUrl + "?" + BuildDetailQuery(appId), ct);
             if (!resp.IsSuccessStatusCode)
             {
                 LogService.Warn(L.Get("LogCat_Home"), L.Get("Svc_HhDetailFail", appId, (int)resp.StatusCode));
@@ -29,22 +35,29 @@ public static class XiaoHeiHeService
             using var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync(ct));
             if (!doc.RootElement.TryGetProperty("result", out var r) ||
                 r.ValueKind != JsonValueKind.Object ||
-                !r.TryGetProperty("name", out var n))
+                !r.TryGetProperty("base_infos", out var infos) ||
+                infos.ValueKind != JsonValueKind.Array)
             {
                 LogService.Info(L.Get("LogCat_Home"), L.Get("Svc_HhDetailNoData", appId));
                 return (null, null, "");
             }
-            var name = n.GetString();
-            if (string.IsNullOrWhiteSpace(name))
+
+            foreach (var item in infos.EnumerateArray())
             {
-                LogService.Info(L.Get("LogCat_Home"), L.Get("Svc_HhDetailNoData", appId));
-                return (null, null, "");
+                if (!TryGetSteamAppId(item, out var id) || id != appId) continue;
+
+                var name = item.TryGetProperty("name", out var n) ? n.GetString() : null;
+                if (string.IsNullOrWhiteSpace(name)) break;
+
+                var cover = item.TryGetProperty("image", out var img) ? img.GetString() : null;
+                var release = item.TryGetProperty("release_date", out var rd) && rd.ValueKind == JsonValueKind.String
+                    ? rd.GetString() ?? "" : "";
+                LogService.Info(L.Get("LogCat_Home"), L.Get("Svc_HhDetailHit", appId, name));
+                return (name, string.IsNullOrWhiteSpace(cover) ? null : cover, release.Trim());
             }
-            var cover = r.TryGetProperty("image", out var img) ? img.GetString() : null;
-            var release = r.TryGetProperty("release_date", out var rd) && rd.ValueKind == JsonValueKind.String
-                ? rd.GetString() ?? "" : "";
-            LogService.Info(L.Get("LogCat_Home"), L.Get("Svc_HhDetailHit", appId, name));
-            return (name, string.IsNullOrWhiteSpace(cover) ? null : cover, release.Trim());
+
+            LogService.Info(L.Get("LogCat_Home"), L.Get("Svc_HhDetailNoData", appId));
+            return (null, null, "");
         }
         catch (OperationCanceledException)
         {
@@ -55,6 +68,78 @@ public static class XiaoHeiHeService
             LogService.Warn(L.Get("LogCat_Home"), L.Get("Svc_HhDetailError", appId, ex.Message));
             return (null, null, "");
         }
+    }
+
+    // 详情接口现在要求 hkey/_time/nonce 的路径签名，否则返回「非法请求」。
+    // 其余是网页端默认带的平台参数，原样跟上
+    private static string BuildDetailQuery(int appId)
+    {
+        var time = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+        var nonce = Convert.ToHexString(RandomNumberGenerator.GetBytes(16));
+        var hkey = SignPath("/game/get_game_infos/", time, nonce);
+        return string.Create(CultureInfo.InvariantCulture,
+            $"appids={appId}&version=999.0.4&app=heybox&os_type=web&x_app=heybox_website&x_client_type=web&client_type=web&x_os_type=Windows&web_version=3.0&hkey={hkey}&_time={time}&nonce={nonce}");
+    }
+
+    // 照网页端 sign() 的算法：字母表映射 → 三路交错取前 20 位 → md5 摘要 →
+    // 前 4 位按位混合算两位校验（末 2 位的码值也要算进去）→ 摘要前 5 位字母映射
+    private static string SignPath(string path, long time, string nonce)
+    {
+        var normalized = "/" + string.Join('/', path.Split('/', StringSplitOptions.RemoveEmptyEntries)) + "/";
+        var seed = Interleave(
+            MapChars((time + 1).ToString(CultureInfo.InvariantCulture), SignAlphabet[..^2]),
+            MapChars(normalized, SignAlphabet),
+            MapChars(nonce, SignAlphabet));
+        var digest = Convert.ToHexString(MD5.HashData(Encoding.UTF8.GetBytes(seed[..20]))).ToLowerInvariant();
+
+        var a = digest[^6];
+        var b = digest[^5];
+        var c = digest[^4];
+        var d = digest[^3];
+        var mixed = new[]
+        {
+            Fg(a) ^ Hh(b) ^ Sf(c) ^ Nc(d),
+            Nc(a) ^ Fg(b) ^ Hh(c) ^ Sf(d),
+            Sf(a) ^ Nc(b) ^ Fg(c) ^ Hh(d),
+            Hh(a) ^ Sf(b) ^ Nc(c) ^ Fg(d),
+        };
+        var checksum = (mixed.Sum() + digest[^2] + digest[^1]) % 100;
+        return MapChars(digest[..5], SignAlphabet[..^4]) + checksum.ToString("D2", CultureInfo.InvariantCulture);
+    }
+
+    private static string MapChars(string value, string alphabet)
+    {
+        var sb = new StringBuilder(value.Length);
+        foreach (var ch in value) sb.Append(alphabet[ch % alphabet.Length]);
+        return sb.ToString();
+    }
+
+    private static string Interleave(params string[] parts)
+    {
+        var max = parts.Max(p => p.Length);
+        var sb = new StringBuilder(parts.Sum(p => p.Length));
+        for (var i = 0; i < max; i++)
+            foreach (var part in parts)
+                if (i < part.Length) sb.Append(part[i]);
+        return sb.ToString();
+    }
+
+    private static int P3(int e) => (e & 128) != 0 ? ((e << 1) ^ 27) & 255 : e << 1;
+    private static int Nc(int e) => P3(e) ^ e;
+    private static int Sf(int e) => Nc(P3(e));
+    private static int Hh(int e) => Sf(Nc(P3(e)));
+    private static int Fg(int e) => Hh(e) ^ Sf(e) ^ Nc(e);
+
+    private static bool TryGetSteamAppId(JsonElement item, out int appId)
+    {
+        appId = 0;
+        if (!item.TryGetProperty("steam_appid", out var sid)) return false;
+        return sid.ValueKind switch
+        {
+            JsonValueKind.Number => sid.TryGetInt32(out appId) && appId > 0,
+            JsonValueKind.String => int.TryParse(sid.GetString(), out appId) && appId > 0,
+            _ => false,
+        };
     }
 
     // 热门榜单接口按页返回，翻页拼满榜单池；深页条目同样固定不会跳变
