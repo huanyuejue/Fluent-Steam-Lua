@@ -937,6 +937,8 @@ public partial class ScriptDownloadViewModel : ObservableObject, IDisposable
         AddLog(L.Get("Ruku_QueryDoneLog", queryResult.AppName));
         AddLog(L.Get("Ruku_MainDepots", queryResult.GameDepots.Count));
         AddLog(L.Get("Ruku_TotalDlc", queryResult.DlcAppIds.Count));
+        if (!string.IsNullOrEmpty(queryResult.StoreDlcError))
+            AddLog(L.Get("Ruku_StoreDlcFailed", queryResult.StoreDlcError));
 
         // SteamKit2 兜底后主仓库仍为空：token 保护已在兜底中处理，
         // 剩余成因为未发售或数据暂缺，继续生成只会得到无密钥的空清单，直接终止

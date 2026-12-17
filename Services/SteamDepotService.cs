@@ -23,6 +23,9 @@ public class SteamDepotService : ISteamDepotService
     private const string LastUpdateStampFileName = ".lastupdate";
     private static readonly TimeSpan AutoRefreshInterval = TimeSpan.FromHours(24);
 
+    // PICS 的 extended.listofdlc 到 64 条会被服务端截断，列表到顶才需要去 Steam 商店目录补全
+    private const int PicsDlcListLimit = 64;
+
     private static readonly string[] SourceNames = ["DepotKey"];
 
     // 懒加载常驻字典：首次入库时建，后续复用，文件更新后失效
@@ -396,11 +399,12 @@ public class SteamDepotService : ISteamDepotService
                 }
             }
 
-            // PICS listofdlc tops out at 64 entries. Only enumerate the Store catalog for
-            // saturated base-game lists; QueryAppAsync also handles individual DLC lookups.
-            if (isGame && result.DlcAppIds.Count >= 64)
+            // listofdlc 到上限说明被截断：只给主游戏去 Steam 商店目录分页补全，
+            // 单独查 DLC 时 common.type 不是 game，不会走到这里
+            if (isGame && result.DlcAppIds.Count >= PicsDlcListLimit)
             {
-                var storeDlcIds = await QueryStoreDlcAppIdsAsync(appId, ct);
+                var (storeDlcIds, storeDlcError) = await QueryStoreDlcAppIdsAsync(appId, ct);
+                result.StoreDlcError = storeDlcError;
                 var added = 0;
                 var seen = new HashSet<int>(result.DlcAppIds);
                 foreach (var dlcId in storeDlcIds)
@@ -431,7 +435,8 @@ public class SteamDepotService : ISteamDepotService
         }
     }
 
-    private async Task<List<int>> QueryStoreDlcAppIdsAsync(int appId, CancellationToken ct)
+    // 返回商店分页给出的 DLC 列表和失败原因；中途失败时保留下来的部分也带回去
+    private async Task<(List<int> Ids, string? Error)> QueryStoreDlcAppIdsAsync(int appId, CancellationToken ct)
     {
         var dlcAppIds = new List<int>();
         try
@@ -439,21 +444,21 @@ public class SteamDepotService : ISteamDepotService
             var pageUrl = $"https://store.steampowered.com/dlc/{appId}/";
             var pageHtml = await _httpClientProvider.SendWithProxyRetryAsync(
                 "steam-store-dlc",
-                TimeSpan.FromSeconds(15),
+                TimeSpan.FromSeconds(5),
                 client => client.GetStringAsync(pageUrl, ct),
                 HttpHeaderHelper.ConfigureBrowser,
                 maxAttempts: 1);
             var baseUrlMatch = Regex.Match(pageHtml, @"var g_strCuratorBaseURL = ""([^""]+)"";");
             if (!baseUrlMatch.Success)
-                throw new InvalidDataException("Steam Store DLC page has no paging URL");
+                throw new InvalidDataException("Steam 商店 DLC 页面没有分页地址");
 
             var baseUrlText = JsonSerializer.Deserialize<string>($"\"{baseUrlMatch.Groups[1].Value}\"")
-                ?? throw new InvalidDataException("Steam Store returned an empty DLC paging URL");
+                ?? throw new InvalidDataException("Steam 商店返回了空的 DLC 分页地址");
             if (!Uri.TryCreate(baseUrlText, UriKind.Absolute, out var baseUrl)
                 || baseUrl.Scheme != Uri.UriSchemeHttps
                 || !baseUrl.Host.Equals("store.steampowered.com", StringComparison.OrdinalIgnoreCase)
                 || !baseUrl.AbsolutePath.StartsWith($"/dlc/{appId}/", StringComparison.Ordinal))
-                throw new InvalidDataException("Steam Store returned an invalid DLC paging URL");
+                throw new InvalidDataException("Steam 商店返回的 DLC 分页地址无效");
 
             var seen = new HashSet<int>();
             for (var start = 0; ;)
@@ -462,27 +467,31 @@ public class SteamDepotService : ISteamDepotService
                     $"ajaxgetfilteredrecommendations/render/?start={start}&count=100&sort=newreleases&tagids=&app_types=dlc&curations=&reset=false&l=english&cc=us");
                 var response = await _httpClientProvider.SendWithProxyRetryAsync(
                     "steam-store-dlc",
-                    TimeSpan.FromSeconds(15),
+                    TimeSpan.FromSeconds(5),
                     client => client.GetStringAsync(requestUrl, ct),
                     HttpHeaderHelper.ConfigureBrowser,
                     maxAttempts: 1);
                 using var responseDoc = JsonDocument.Parse(response);
                 var root = responseDoc.RootElement;
                 if (root.GetProperty("success").GetInt32() != 1)
-                    throw new InvalidDataException("Steam Store rejected the DLC page request");
+                    throw new InvalidDataException("Steam 商店拒绝了 DLC 分页请求");
 
                 var totalCount = root.GetProperty("total_count").GetInt32();
                 var pageSize = int.Parse(root.GetProperty("pagesize").ToString(), System.Globalization.CultureInfo.InvariantCulture);
                 if (pageSize <= 0)
-                    throw new InvalidDataException("Steam Store returned an invalid DLC page size");
+                    throw new InvalidDataException("Steam 商店返回的 DLC 分页大小无效");
 
+                var beforePage = dlcAppIds.Count;
                 var resultsHtml = root.GetProperty("results_html").GetString()!;
                 foreach (Match match in Regex.Matches(resultsHtml, @"data-ds-appid=""(\d+)"""))
                     if (int.TryParse(match.Groups[1].Value, out var dlcAppId) && seen.Add(dlcAppId))
                         dlcAppIds.Add(dlcAppId);
 
                 if (start + pageSize >= totalCount)
-                    return dlcAppIds;
+                    return (dlcAppIds, null);
+                // 这一页没有带来任何新 id（total_count 抽风或内容重复）就停手，避免原地打转
+                if (dlcAppIds.Count == beforePage)
+                    return (dlcAppIds, null);
                 start += pageSize;
             }
         }
@@ -492,8 +501,9 @@ public class SteamDepotService : ISteamDepotService
         }
         catch (Exception ex)
         {
-            LogService.Warn(L.Get("LogCat_Home"), L.Get("Depot_StoreDlcQueryFailed", appId, ex.Message));
-            return new List<int>();
+            var detail = ex is OperationCanceledException ? L.Get("Depot_StoreDlcTimeout") : ex.Message;
+            LogService.Warn(L.Get("LogCat_Home"), L.Get("Depot_StoreDlcQueryFailed", appId, detail));
+            return (dlcAppIds, detail);
         }
     }
 

@@ -15,4 +15,7 @@ public class DepotQueryResult
     public List<DepotKeyInfo> GameDepots { get; set; } = new();
     public List<int> DlcAppIds { get; set; } = new();
     public string? AppToken { get; set; }
+
+    // Steam 商店 DLC 补充失败的原因；为空表示没走到这条路或补充成功
+    public string? StoreDlcError { get; set; }
 }
