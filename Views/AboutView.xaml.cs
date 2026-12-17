@@ -89,8 +89,8 @@ public partial class AboutView : UserControl, INotifyPropertyChanged
 
     private async void CheckUpdate_Click(object sender, RoutedEventArgs e)
     {
-        // 防重入：双击会在第一次请求返回前再发一次；两个弹框并发时
-        // ContentDialog 互斥会抛异常，而旧代码在 catch 里再次弹框，二次抛出直接崩进程
+        // 检查期间忽略再次点击并禁用按钮：双击会在第一次请求还没回来时又发一次，
+        // 两次检查各自弹框，ContentDialog 同一时刻只允许一个，撞上就抛异常
         if (_isCheckingUpdate) return;
         _isCheckingUpdate = true;
         var button = sender as Button;
@@ -399,8 +399,8 @@ public partial class AboutView : UserControl, INotifyPropertyChanged
             CloseButtonText = L.Get("Common_Confirm"),
             DefaultButton = ContentDialogButton.Close
         };
-        // 本方法常被 catch 兜底调用，弹框本身再抛异常会变成未捕获异常直接崩进程；
-        // 串行门保证并发调用排队，兜底 catch 只记录不重抛
+        // 这个方法也会从 catch 分支被调用，它自己再抛异常就会从 async void 里逃出去把进程带崩，
+        // 所以这里只记日志不重抛；并发弹框由 ContentDialogGate 负责排队
         try
         {
             await ContentDialogGate.ShowAsync(dialog);
