@@ -267,7 +267,7 @@ public partial class OpenSteamToolWindow : Window
             CloseButtonText = L.Get("Common_Confirm"),
             DefaultButton = ContentDialogButton.Close
         };
-        await dlg.ShowAsync();
+        await ContentDialogGate.ShowAsync(dlg);
     }
 
     private async Task<bool> ShowConfirmAsync(string title, string message, string? primaryText = null, string? closeText = null)
@@ -280,7 +280,7 @@ public partial class OpenSteamToolWindow : Window
             CloseButtonText = closeText ?? L.Get("Common_Cancel"),
             DefaultButton = ContentDialogButton.Primary
         };
-        return await dlg.ShowAsync() == ContentDialogResult.Primary;
+        return await ContentDialogGate.ShowAsync(dlg) == ContentDialogResult.Primary;
     }
 
     // ========== 遮罩层 ==========
@@ -497,7 +497,7 @@ public partial class OpenSteamToolWindow : Window
                 CloseButtonText = L.Get("Common_Cancel"),
                 DefaultButton = ContentDialogButton.Primary
             };
-            var dialogResult = await updateDialog.ShowAsync();
+            var dialogResult = await ContentDialogGate.ShowAsync(updateDialog);
             if (dialogResult == ContentDialogResult.Secondary)
             {
                 Process.Start(new ProcessStartInfo(releaseUrl) { UseShellExecute = true });
@@ -869,7 +869,7 @@ public partial class OpenSteamToolWindow : Window
             CloseButtonText = L.Get("Common_Cancel"),
             DefaultButton = ContentDialogButton.Primary
         };
-        if (await fetchDialog.ShowAsync() != ContentDialogResult.Primary) return;
+        if (await ContentDialogGate.ShowAsync(fetchDialog) != ContentDialogResult.Primary) return;
 
         ShowKernelOverlay(L.Get("Main_OvFetchingToml"));
         _tomlCts = new CancellationTokenSource();
@@ -1000,7 +1000,7 @@ public partial class OpenSteamToolWindow : Window
             SecondaryButtonText = anyOk ? L.Get("Common_Confirm") : null,
             DefaultButton = ContentDialogButton.Primary
         };
-        var dialogResult = await resultDialog.ShowAsync();
+        var dialogResult = await ContentDialogGate.ShowAsync(resultDialog);
         if (!anyOk || dialogResult != ContentDialogResult.Primary) return;
 
         var restartResult = SteamProcess.RestartSteam(_steamPathService);

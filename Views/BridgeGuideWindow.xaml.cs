@@ -415,7 +415,7 @@ public partial class BridgeGuideWindow : Window
     /// <summary>轻量提示框，与主程序其它弹窗保持一致的外观。</summary>
     private Task<ContentDialogResult> ShowTipAsync(string title, string message)
     {
-        return new ContentDialog
+        return ContentDialogGate.ShowAsync(new ContentDialog
         {
             Title = title,
             Content = new TextBlock
@@ -426,6 +426,6 @@ public partial class BridgeGuideWindow : Window
             },
             CloseButtonText = L.Get("App_Close"),
             DefaultButton = ContentDialogButton.Close
-        }.ShowAsync();
+        });
     }
 }

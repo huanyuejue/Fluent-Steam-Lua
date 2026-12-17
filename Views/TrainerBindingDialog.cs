@@ -470,7 +470,7 @@ public class TrainerBindingDialog : Window
                 CloseButtonText = L.Get("Common_Confirm"),
                 DefaultButton = ContentDialogButton.Close
             };
-            await dialog.ShowAsync();
+            await ContentDialogGate.ShowAsync(dialog);
         }
         catch (Exception ex)
         {

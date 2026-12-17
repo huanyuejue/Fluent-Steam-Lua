@@ -474,7 +474,7 @@ public partial class MainWindow : Window
             CloseButtonText = L.Get("Common_Confirm"),
             DefaultButton = ContentDialogButton.Close
         };
-        await dialog.ShowAsync();
+        await ContentDialogGate.ShowAsync(dialog);
     }
 
     private async Task<bool> ShowModernConfirmAsync(string title, string message, string? primaryText = null, string? closeText = null)
@@ -494,7 +494,7 @@ public partial class MainWindow : Window
             CloseButtonText = closeText,
             DefaultButton = ContentDialogButton.Primary
         };
-        return await dialog.ShowAsync() == ContentDialogResult.Primary;
+        return await ContentDialogGate.ShowAsync(dialog) == ContentDialogResult.Primary;
     }
 
     // 背景材质只影响美观，任何异常都回退纯色不断运行；
