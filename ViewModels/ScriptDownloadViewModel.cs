@@ -1273,6 +1273,78 @@ public partial class ScriptDownloadViewModel : ObservableObject, IDisposable
         }
     }
 
+    // ===== 分享本地密钥 =====
+    [ObservableProperty]
+    private bool _isSharingKeys;
+
+    // 分享按钮：分享中或入库下载中都不可点
+    public bool CanShareLocalKeys => !IsSharingKeys && !IsDownloading;
+
+    partial void OnIsSharingKeysChanged(bool value) => OnPropertyChanged(nameof(CanShareLocalKeys));
+    partial void OnIsDownloadingChanged(bool value) => OnPropertyChanged(nameof(CanShareLocalKeys));
+
+    // 确认后把本地账号能合法访问的密钥交给 SteamQD.CLI 与云端比对，只上传服务器缺少的；
+    // CLI 放在系统临时目录，有就复用，没有才下载
+    [RelayCommand]
+    private async Task ShareLocalKeysAsync()
+    {
+        if (IsSharingKeys || IsDownloading) return;
+        // 确认框也在这把锁里：双击时门会把第二个确认框排到后面弹，不锁住就可能再分享一次
+        IsSharingKeys = true;
+        try
+        {
+            var confirmed = await _dialogService.ShowConfirmAsync(
+                L.Get("Share_Title"), L.Get("Share_ConfirmBody"),
+                L.Get("Share_ConfirmOk"), L.Get("Common_Cancel"));
+            if (!confirmed) return;
+
+            AddLog(L.Get("Share_StartLog"));
+            StatusMessage = L.Get("Share_WorkingStatus");
+
+            var result = await KeyShareService.ShareAsync(_httpClientProvider, AddLog);
+            if (!result.Ok)
+            {
+                AddLog(L.Get("Share_FailedLog", result.Error ?? ""));
+                StatusMessage = L.Get("Share_FailedStatus");
+                await _dialogService.ShowAlertAsync(L.Get("Share_FailedTitle"), L.Get("Share_FailedBody", result.Error ?? ""));
+                return;
+            }
+
+            if (result.LocalKeys == 0 && result.LocalTokens == 0)
+            {
+                AddLog(L.Get("Share_NoKeysLog"));
+                StatusMessage = L.Get("Share_NoKeysStatus");
+                await _dialogService.ShowAlertAsync(L.Get("Share_NoKeysTitle"), L.Get("Share_NoKeysBody"));
+                return;
+            }
+
+            if (result.UploadedKeys > 0 || result.UploadedTokens > 0)
+            {
+                AddLog(L.Get("Share_SuccessLog", result.UploadedKeys, result.UploadedTokens));
+                StatusMessage = L.Get("Share_SuccessStatus");
+                await _dialogService.ShowAlertAsync(L.Get("Share_SuccessTitle"),
+                    L.Get("Share_SuccessBody", result.UploadedKeys, result.UploadedTokens, result.LocalKeys, result.LocalKeys - result.UploadedKeys));
+            }
+            else
+            {
+                AddLog(L.Get("Share_NothingLog"));
+                StatusMessage = L.Get("Share_NothingStatus");
+                await _dialogService.ShowAlertAsync(L.Get("Share_NothingTitle"),
+                    L.Get("Share_NothingBody", result.LocalKeys, result.LocalTokens));
+            }
+        }
+        catch (Exception ex)
+        {
+            AddLog(L.Get("Share_FailedLog", ex.Message));
+            StatusMessage = L.Get("Share_FailedStatus");
+            await _dialogService.ShowAlertAsync(L.Get("Share_FailedTitle"), L.Get("Share_FailedBody", ex.Message));
+        }
+        finally
+        {
+            IsSharingKeys = false;
+        }
+    }
+
     [RelayCommand]
     private void ClearLog()
     {
