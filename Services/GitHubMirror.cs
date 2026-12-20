@@ -7,6 +7,9 @@ internal static class GitHubMirror
 {
     public const string DirectKey = "direct";
 
+    // 启动时按 IP 地区自动为大陆用户选的默认镜像
+    public const string ChinaDefaultHost = "gh-proxy.com";
+
     // 前缀式镜像：按顺序尝试，全部失败才报错（长期不可用的及时剔除，保持表内都是活的）
     public static readonly string[] ReleaseAssetMirrorPrefixes =
     [

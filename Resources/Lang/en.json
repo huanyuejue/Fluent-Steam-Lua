@@ -251,7 +251,7 @@
   "Settings_LocalCache": "Local Cache",
   "Settings_RemoteRepo": "Remote Repo",
   "Settings_Mirror": "Download Mirror",
-  "Settings_MirrorDesc": "Preferred source for app and kernel downloads; direct is tried last",
+  "Settings_MirrorDesc": "Preferred source for app and kernel downloads; direct is tried last; chosen automatically by IP region at startup (gh-proxy.com in mainland China, direct elsewhere)",
   "Settings_Cdn": "Cover CDN",
   "Settings_CdnDesc": "Preferred cover download node",
   "Settings_KeyCache": "Auto-refresh Key Cache",

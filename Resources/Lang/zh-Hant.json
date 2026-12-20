@@ -251,7 +251,7 @@
   "Settings_LocalCache": "本地緩存倉庫",
   "Settings_RemoteRepo": "遠程清單倉庫",
   "Settings_Mirror": "鏡像加速源",
-  "Settings_MirrorDesc": "軟件和內核包更新下載的首選源；選擇鏡像後直連最後嘗試",
+  "Settings_MirrorDesc": "軟件和內核包更新下載的首選源；選擇鏡像後直連最後嘗試；啟動時會按 IP 所在地區自動選擇（大陸默認 gh-proxy.com，其它地區直連）",
   "Settings_Cdn": "封面CDN節點",
   "Settings_CdnDesc": "選擇優先使用的封面下載節點",
   "Settings_KeyCache": "自動更新密鑰緩存",

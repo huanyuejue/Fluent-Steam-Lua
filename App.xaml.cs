@@ -207,6 +207,9 @@ public partial class App : Application
             }
         }
 
+        // 启动时按出口 IP 所在地区自动选镜像加速源：大陆→gh-proxy.com，其它→直连
+        _ = ApplyRegionMirrorAsync(settingsService);
+
         var autoLaunch = ServiceProvider.GetRequiredService<ITrainerAutoLaunchService>();
         autoLaunch.Start();
         mainWindow.Closed += (_, _) => autoLaunch.Dispose();
@@ -666,6 +669,26 @@ public partial class App : Application
             dialog.CloseButtonText = L.Get("App_Close");
             await showTask;
         }
+    }
+
+    // 启动时按出口 IP 所在地区选镜像加速源：中国大陆走 gh-proxy.com，其它地区默认直连；
+    // 探测失败就不动现有设置。写回的值由 SettingsViewModel 的 SettingsChanged 同步到设置页
+    private static async Task ApplyRegionMirrorAsync(ISettingsService settingsService)
+    {
+        try
+        {
+            var http = ServiceProvider?.GetRequiredService<IHttpClientProvider>();
+            if (http == null) return;
+            var isChina = await IpRegionDetector.IsMainlandChinaAsync(http);
+            if (isChina == null) return;
+
+            var target = isChina.Value ? GitHubMirror.ChinaDefaultHost : GitHubMirror.DirectKey;
+            var settings = settingsService.Load();
+            if (string.Equals(settings.ManifestMirror, target, StringComparison.OrdinalIgnoreCase)) return;
+            settings.ManifestMirror = target;
+            settingsService.Save(settings);
+        }
+        catch { }
     }
 
     // 跟随系统语言时，Windows 显示语言变了就重新解析；手动选的固定语言不动

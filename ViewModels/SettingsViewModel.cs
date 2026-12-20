@@ -298,6 +298,7 @@ public partial class SettingsViewModel : ObservableObject, IDisposable
 
         _steamApiService.CdnAutoSwitched += OnCdnAutoSwitched;
         LocalizationService.Instance.PropertyChanged += OnLocalizationChanged;
+        _settingsService.SettingsChanged += OnExternalSettingsChanged;
 
         if (string.IsNullOrEmpty(SteamPath))
         {
@@ -354,6 +355,7 @@ public partial class SettingsViewModel : ObservableObject, IDisposable
     {
         _steamApiService.CdnAutoSwitched -= OnCdnAutoSwitched;
         LocalizationService.Instance.PropertyChanged -= OnLocalizationChanged;
+        _settingsService.SettingsChanged -= OnExternalSettingsChanged;
         if (_statusTimer != null)
         {
             _statusTimer.Stop();
@@ -1356,6 +1358,15 @@ public partial class SettingsViewModel : ObservableObject, IDisposable
         };
         if (!string.IsNullOrEmpty(StatusMessage))
             LogService.Info(L.Get("LogCat_Settings"), StatusMessage);
+    }
+
+    // 启动时的 IP 地区自动选择会从外部写回设置：把新值同步到设置页下拉框
+    private void OnExternalSettingsChanged(AppSettings settings)
+    {
+        if (settings.ManifestMirror == _settings.ManifestMirror) return;
+        // 只接受合法选项（direct 或已知镜像主机），其它值不往界面上放
+        if (GitHubMirror.NormalizePreferredHost(settings.ManifestMirror) != settings.ManifestMirror) return;
+        ManifestMirror = settings.ManifestMirror;
     }
 
     partial void OnManifestMirrorChanged(string value)
