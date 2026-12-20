@@ -89,8 +89,35 @@ public partial class SettingsViewModel : ObservableObject, IDisposable
     [ObservableProperty]
     private string _language = LocalizationService.GetSystemLanguage();
 
-    public List<LanguageOption> LanguageOptions { get; } =
-        LocalizationService.SupportedLanguages.ToList();
+    // 语言下拉选项：语言自称固定，第一项“跟随系统”用本地化文案
+    public sealed class LanguageDisplayOption : System.ComponentModel.INotifyPropertyChanged
+    {
+        private readonly string? _display;
+        public string Code { get; }
+
+        public LanguageDisplayOption(string code, string? display)
+        {
+            Code = code;
+            _display = display;
+        }
+
+        public string Display => _display ?? L.Get("Settings_LanguageFollowSystem");
+
+        public event System.ComponentModel.PropertyChangedEventHandler? PropertyChanged;
+
+        public void RefreshDisplay() =>
+            PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(Display)));
+    }
+
+    public List<LanguageDisplayOption> LanguageOptions { get; } = BuildLanguageOptions();
+
+    private static List<LanguageDisplayOption> BuildLanguageOptions()
+    {
+        var options = new List<LanguageDisplayOption> { new(LocalizationService.FollowSystemLanguage, null) };
+        foreach (var language in LocalizationService.SupportedLanguages)
+            options.Add(new(language.Code, language.Display));
+        return options;
+    }
 
     // 选项列表永不重建：显示名每次按当前语言计算，切语言只通知刷新文本，
     // 列表实例与选择器选中项因此始终保持稳定，不依赖任何重建后的复位
@@ -195,6 +222,7 @@ public partial class SettingsViewModel : ObservableObject, IDisposable
         foreach (var o in ThemeOptions) o.RefreshDisplay();
         foreach (var o in BackdropOptions) o.RefreshDisplay();
         foreach (var o in CdnDisplayOptions) o.RefreshDisplay();
+        foreach (var o in LanguageOptions) o.RefreshDisplay();
         RefreshCollectionView(SpeedTestResults);
         RefreshCollectionView(MirrorSpeedTestResults);
         RefreshCollectionView(ManifestTestResults);
@@ -262,7 +290,9 @@ public partial class SettingsViewModel : ObservableObject, IDisposable
         _settings.SelectedTheme = SelectedTheme;
         _settings.SelectedCdnIndex = SelectedCdnIndex;
         _settings.SelectedBackdrop = _selectedBackdrop;
-        _language = LocalizationService.Normalize(_settings.Language);
+        _language = LocalizationService.IsFollowSystem(_settings.Language)
+            ? LocalizationService.FollowSystemLanguage
+            : LocalizationService.Normalize(_settings.Language);
         DownloadMode = _settings.DownloadMode;
         KeyFolderPath = _settings.KeyFolderPath;
 
@@ -579,7 +609,10 @@ public partial class SettingsViewModel : ObservableObject, IDisposable
 
     partial void OnLanguageChanged(string value)
     {
-        value = LocalizationService.Normalize(value);
+        // “跟随系统”要保留特殊值，不能归一化成当前实际语言，否则以后就不跟系统了
+        value = LocalizationService.IsFollowSystem(value)
+            ? LocalizationService.FollowSystemLanguage
+            : LocalizationService.Normalize(value);
         _settings.Language = value;
         _settingsService.Save(_settings);
         // 先切语言再写提示，提示本身就用新语言显示

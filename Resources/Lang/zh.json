@@ -2359,5 +2359,6 @@
   "App_ImageLoadFailed": "图片加载失败",
   "App_ImageLoadFailedLog": "更新日志图片加载失败：{0}（{1}）",
   "App_ImageClickHint": "点击查看大图",
-  "App_ImageOpenFailedLog": "打开更新日志图片失败：{0}（{1}）"
+  "App_ImageOpenFailedLog": "打开更新日志图片失败：{0}（{1}）",
+  "Settings_LanguageFollowSystem": "跟随系统"
 }

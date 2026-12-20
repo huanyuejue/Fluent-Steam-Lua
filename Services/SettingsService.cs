@@ -15,8 +15,8 @@ public class AppSettings
     public string SelectedViewMode { get; set; } = "卡片";
     public string AchievementViewMode { get; set; } = "卡片";
     public string SelectedBackdrop { get; set; } = "Acrylic10";
-    // 界面语言：zh 中文 / en English，加新语言只改词库和下拉选项，不动其他代码
-    public string Language { get; set; } = LocalizationService.GetSystemLanguage();
+    // 界面语言：zh / zh-Hant / en，或 system（跟随 Windows 显示语言，读取时再解析）
+    public string Language { get; set; } = LocalizationService.FollowSystemLanguage;
     public string DownloadMode { get; set; } = "DepotKey";
     public string KeyFolderPath { get; set; } = string.Empty;
     public bool IsFabVisible { get; set; } = true;

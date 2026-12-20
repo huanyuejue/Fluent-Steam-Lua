@@ -147,6 +147,8 @@ public partial class App : Application
         var settings = settingsService.Load();
 
         LocalizationService.Instance.SetLanguage(settings.Language);
+        // 跟随系统语言时，系统显示语言变了要重新解析；手动选的语言不动
+        SystemEvents.UserPreferenceChanged += OnUserPreferenceChanged;
         LogService.SetEnabled(settings.EnableLogging);
         try
         {
@@ -664,6 +666,20 @@ public partial class App : Application
             dialog.CloseButtonText = L.Get("App_Close");
             await showTask;
         }
+    }
+
+    // 跟随系统语言时，Windows 显示语言变了就重新解析；手动选的固定语言不动
+    private static void OnUserPreferenceChanged(object? sender, UserPreferenceChangedEventArgs e)
+    {
+        if (e.Category is not (UserPreferenceCategory.General or UserPreferenceCategory.Locale)) return;
+        try
+        {
+            var settings = ServiceProvider?.GetRequiredService<ISettingsService>().Load();
+            if (settings == null || !LocalizationService.IsFollowSystem(settings.Language)) return;
+            Application.Current?.Dispatcher.Invoke(() =>
+                LocalizationService.Instance.SetLanguage(LocalizationService.GetSystemLanguage()));
+        }
+        catch { }
     }
 
     private static void ConfigureServices(IServiceCollection services)

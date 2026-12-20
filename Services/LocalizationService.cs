@@ -7,7 +7,7 @@ using System.Text.Json;
 
 namespace SteamLuaManager.Services;
 
-// 应用内多语言服务：首次启动跟随系统显示语言，词库内嵌 JSON。
+// 应用内多语言服务：默认跟随 Windows 显示语言（Language=system），词库内嵌 JSON。
 // 加新语言三步：1) 照抄 Resources/Lang/en.json 翻译一份（如 ja.json）；
 // 2) 下方 SupportedLanguages 加一行；3) 设置页下拉框自动出现，无需改其他代码。
 // 切换语言实时生效（触发全局绑定刷新），不重启；线程文化保持不动，避免影响数字日期解析。
@@ -24,6 +24,9 @@ public sealed class LocalizationService : INotifyPropertyChanged
     };
 
     private const string FallbackLanguage = "zh";
+
+    // 设置里的特殊值：不存具体语言，读取时按 Windows 显示语言解析
+    public const string FollowSystemLanguage = "system";
 
     private readonly Dictionary<string, IReadOnlyDictionary<string, string>> _cache = new();
     private readonly object _lock = new();
@@ -54,10 +57,21 @@ public sealed class LocalizationService : INotifyPropertyChanged
         !string.IsNullOrWhiteSpace(code) &&
         SupportedLanguages.Any(l => l.Code.Equals(code, StringComparison.OrdinalIgnoreCase));
 
-    // 跟着 Windows 显示语言走，区分简繁；其它语言用英文
+    [System.Runtime.InteropServices.DllImport("kernel32.dll")]
+    private static extern ushort GetUserDefaultUILanguage();
+
+    // 跟着 Windows 显示语言走，区分简繁；其它语言用英文。
+    // 直接问系统当前值（不走进程里缓存的 CultureInfo），改完显示语言重新登录后也能拿到新值
     public static string GetSystemLanguage()
     {
         var ui = CultureInfo.CurrentUICulture;
+        try
+        {
+            var lcid = GetUserDefaultUILanguage();
+            if (lcid != 0) ui = CultureInfo.GetCultureInfo(lcid);
+        }
+        catch { }
+
         if (ui.TwoLetterISOLanguageName != "zh") return "en";
         var name = ui.Name;
         return name.Contains("Hant", StringComparison.OrdinalIgnoreCase)
@@ -78,8 +92,12 @@ public sealed class LocalizationService : INotifyPropertyChanged
     public static string ToSteamLanguage(string? code) =>
         IsTraditional(code) ? "tchinese" : IsChinese(code) ? "schinese" : "english";
 
+    public static bool IsFollowSystem(string? code) =>
+        string.Equals(code, FollowSystemLanguage, StringComparison.OrdinalIgnoreCase);
+
     public static string Normalize(string? code)
     {
+        if (IsFollowSystem(code)) return GetSystemLanguage();
         var hit = SupportedLanguages.FirstOrDefault(l => l.Code.Equals(code, StringComparison.OrdinalIgnoreCase));
         return hit?.Code ?? GetSystemLanguage();
     }
