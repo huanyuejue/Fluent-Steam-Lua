@@ -50,7 +50,6 @@ public interface IOpenSteamToolService
     // 切换注入入口；要求内核处于启用态（入口文件可改名），Steam 需已关闭
     Task SwitchInjectionModeAsync(InjectionMode mode);
     Task<IReadOnlyList<ForeignKernelFile>> ScanForeignKernelsAsync();
-    Task<(int removed, List<string> failed)> PurifyForeignKernelsAsync(IEnumerable<string> relativePaths);
     Task<SteamDllTomlInfo?> DetectSteamDllInfoAsync();
     Task<IReadOnlyList<TomlFetchResult>> FetchTomlFilesAsync(SteamDllTomlInfo info, IProgress<string>? status = null, IProgress<int>? downloadProgress = null, CancellationToken ct = default);
 }
@@ -698,52 +697,6 @@ public class OpenSteamToolService : IOpenSteamToolService
             ? L.Get("Kernel_NoForeignFound")
             : L.Get("Kernel_ForeignFound", string.Join(", ", found.Select(f => $"{f.RelativePath}({f.Owner})"))));
         return Task.FromResult<IReadOnlyList<ForeignKernelFile>>(found);
-    }
-
-    // 净化：逐个删除扫描命中的文件，无备份（调用方确认框已列清）；
-    // 路径越界、有目录嫌疑的一律跳过；只读属性先清再删；失败收集不中断
-    public Task<(int removed, List<string> failed)> PurifyForeignKernelsAsync(IEnumerable<string> relativePaths)
-    {
-        var steamPath = GetSteamPath() ?? throw new InvalidOperationException(L.Get("Svc_CantDetectSteamPath"));
-        var steamFull = Path.GetFullPath(steamPath);
-        var removed = 0;
-        var failed = new List<string>();
-        foreach (var rel in relativePaths)
-        {
-            string full;
-            try
-            {
-                full = Path.GetFullPath(Path.Combine(steamPath, rel));
-            }
-            catch
-            {
-                failed.Add(L.Get("Kernel_PurifyBadPath", rel));
-                continue;
-            }
-            if (!full.StartsWith(steamFull + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase) ||
-                Directory.Exists(full))
-            {
-                failed.Add(L.Get("Kernel_PurifyOutOfRoot", rel));
-                continue;
-            }
-            if (!File.Exists(full)) continue;
-            try
-            {
-                try { File.SetAttributes(full, FileAttributes.Normal); } catch { }
-                File.Delete(full);
-                removed++;
-                LogService.Info(L.Get("LogCat_Kernel"), L.Get("Kernel_LogPurified", rel));
-            }
-            catch (Exception ex) when (ex is UnauthorizedAccessException || ex is IOException)
-            {
-                failed.Add(L.Get("Kernel_PurifyLocked", rel, ex.Message));
-            }
-            catch (Exception ex)
-            {
-                failed.Add(L.Get("Cloud_LabelErrorGeneric", rel, ex.Message));
-            }
-        }
-        return Task.FromResult((removed, failed));
     }
 
     // ========== 辅助方法 ==========

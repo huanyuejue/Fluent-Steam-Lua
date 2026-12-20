@@ -754,6 +754,7 @@ public partial class App : Application
         services.AddSingleton<ISteamAppInfoService, SteamAppInfoService>();
         services.AddSingleton<ISteamAccountService, SteamAccountService>();
         services.AddSingleton<IOpenSteamToolService, OpenSteamToolService>();
+        services.AddSingleton<ISteamResetService, SteamResetService>();
         services.AddSingleton<IUpdateService, UpdateService>();
         services.AddSingleton<IFeedbackService, FeedbackService>();
         services.AddSingleton<IAppUpdateService, AppUpdateService>();

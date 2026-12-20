@@ -25,14 +25,17 @@ public partial class OpenSteamToolWindow : Window
 {
     private readonly IOpenSteamToolService _service;
     private readonly ISteamPathService _steamPathService;
+    private readonly ISteamResetService _resetService;
     private CancellationTokenSource? _kernelCts;
     private CancellationTokenSource? _tomlCts;
     private bool _tomlFetching;
+    private bool _resetting;
 
-    public OpenSteamToolWindow(IOpenSteamToolService service, ISteamPathService steamPathService)
+    public OpenSteamToolWindow(IOpenSteamToolService service, ISteamPathService steamPathService, ISteamResetService resetService)
     {
         _service = service;
         _steamPathService = steamPathService;
+        _resetService = resetService;
         InitializeComponent();
         // 套上 Modern 窗样式与系统材质，否则深色主题下白字落在默认白底窗上会整窗隐形
         WindowHelper.SetUseModernWindowStyle(this, true);
@@ -329,7 +332,7 @@ public partial class OpenSteamToolWindow : Window
 
     private async void UninstallButton_Click(object sender, RoutedEventArgs e) => await UninstallKernelAsync();
 
-    private async void PurifyButton_Click(object sender, RoutedEventArgs e) => await PurifyKernelAsync();
+    private async void PurifyButton_Click(object sender, RoutedEventArgs e) => await ResetSteamEnvironmentAsync();
 
     private async void FetchTomlButton_Click(object sender, RoutedEventArgs e) => await FetchTomlFilesAsync();
 
@@ -681,57 +684,153 @@ public partial class OpenSteamToolWindow : Window
         }
     }
 
-    private async Task PurifyKernelAsync()
+    // 净化环境：把 Steam 恢复到刚安装时的纯净状态（保留游戏、存档与登录信息），
+    // 下次启动 Steam 会自动重新下载客户端文件
+    private async Task ResetSteamEnvironmentAsync()
     {
-        // 删文件前 Steam 必须完全退出，否则占用的 DLL 删不动（更新器同款教训）
-        if (SteamProcess.IsSteamRunning())
-        {
-            await ShowDialogAsync(L.Get("Main_DialogSteamBusy"), L.Get("Main_SteamRunningPurify"));
-            return;
-        }
-
-        List<ForeignKernelFile> found;
+        if (_resetting) return;
+        // 连确认框一起锁住：双击时 ContentDialog 会排队，不锁就可能把同一份计划问两遍
+        _resetting = true;
         try
         {
-            found = (await _service.ScanForeignKernelsAsync()).ToList();
-        }
-        catch (Exception ex)
-        {
-            await ShowDialogAsync(L.Get("Main_DialogError"), L.Get("Main_DialogScanFailed", ex.Message));
-            return;
-        }
+            // 删客户端文件前 Steam 必须完全退出，否则占用的 DLL 删不动（更新器同款教训）
+            if (SteamProcess.IsSteamRunning())
+            {
+                await ShowDialogAsync(L.Get("Main_DialogSteamBusy"), L.Get("Reset_SteamRunning"));
+                return;
+            }
 
-        if (found.Count == 0)
-        {
-            await ShowDialogAsync(L.Get("Main_DialogNoForeign"), L.Get("Main_DialogNoForeignBody"));
-            return;
-        }
+            SteamResetPlan plan;
+            try
+            {
+                // 要遍历整棵目录算大小（一万多文件），别卡住 UI 线程
+                plan = await Task.Run(() => _resetService.BuildPlan());
+            }
+            catch (Exception ex)
+            {
+                await ShowDialogAsync(L.Get("Main_DialogError"), L.Get("Reset_FailedBody", ex.Message));
+                return;
+            }
 
-        var confirmed = await ShowConfirmAsync(
-            L.Get("Main_DialogConfirmPurify"),
-            L.Get("Main_DialogConfirmPurifyBody", string.Join("\n", found.Select(f => $"• {f.RelativePath}（{f.Owner}）"))),
-            L.Get("Main_Delete"));
-        if (!confirmed) return;
+            if (plan.Count == 0)
+            {
+                await ShowDialogAsync(L.Get("Reset_NothingTitle"), L.Get("Reset_NothingBody"));
+                return;
+            }
 
-        try
-        {
-            var (removed, failed) = await _service.PurifyForeignKernelsAsync(found.Select(f => f.RelativePath));
+            if (!await ShowResetConfirmAsync(plan)) return;
+
+            // 确认框期间用户可能又把 Steam 打开了，删之前再确认一次
+            if (SteamProcess.IsSteamRunning())
+            {
+                await ShowDialogAsync(L.Get("Main_DialogSteamBusy"), L.Get("Reset_SteamRunning"));
+                return;
+            }
+
+            SteamResetResult result;
+            try
+            {
+                result = await Task.Run(() => _resetService.ExecuteAsync(plan));
+            }
+            catch (Exception ex)
+            {
+                await ShowDialogAsync(L.Get("Main_DialogError"), L.Get("Reset_FailedBody", ex.Message));
+                return;
+            }
+
             RefreshState();
-            if (failed.Count == 0)
+
+            if (result.Failed.Count > 0)
             {
-                await ShowDialogAsync(L.Get("Main_DialogPurifyDone"), L.Get("Main_DialogPurifyDoneBody", removed));
+                await ShowDialogAsync(L.Get("Reset_PartialTitle"),
+                    L.Get("Reset_PartialBody", result.RemovedCount, result.Failed.Count,
+                        string.Join("\n", result.Failed.Take(20).Select(f => $"• {f}"))));
+                return;
             }
-            else
+
+            await ShowDialogAsync(L.Get("Reset_DoneTitle"),
+                L.Get("Reset_DoneBody", result.RemovedCount, SteamResetService.FormatSize(result.FreedBytes)));
+
+            if (await ShowConfirmAsync(L.Get("Reset_StartSteamTitle"), L.Get("Reset_StartSteamBody"),
+                    L.Get("Reset_StartSteamOk"), L.Get("Common_Cancel")))
             {
-                await ShowDialogAsync(L.Get("Main_DialogPurifyPartial"),
-                    L.Get("Main_DialogPurifyPartialBody", removed, failed.Count,
-                    string.Join("\n", failed.Select(f => $"• {f}"))));
+                var launch = SteamProcess.LaunchSteam(_steamPathService);
+                if (!launch.Ok) await ShowDialogAsync(launch.Title, launch.Message);
             }
         }
-        catch (Exception ex)
+        finally
         {
-            await ShowDialogAsync(L.Get("Main_DialogError"), L.Get("Main_DialogPurifyFailed", ex.Message));
+            _resetting = false;
         }
+    }
+
+    // 净化确认框一次把「会删什么、会留什么、云存档风险」全摆出来
+    private async Task<bool> ShowResetConfirmAsync(SteamResetPlan plan)
+    {
+        var secondary = Application.Current.TryFindResource("TextFillColorSecondaryBrush") as Brush ?? Brushes.Gray;
+        var panel = new StackPanel { MaxWidth = 480 };
+
+        panel.Children.Add(new TextBlock
+        {
+            Text = L.Get("Reset_ConfirmLead"),
+            TextWrapping = TextWrapping.Wrap,
+            FontSize = 14
+        });
+
+        foreach (var key in new[] { "Reset_ConfirmBulletKernel", "Reset_ConfirmBulletClient", "Reset_ConfirmBulletConfig" })
+        {
+            panel.Children.Add(new TextBlock
+            {
+                Text = L.Get(key),
+                TextWrapping = TextWrapping.Wrap,
+                Margin = new Thickness(0, 6, 0, 0)
+            });
+        }
+
+        panel.Children.Add(new TextBlock
+        {
+            Text = L.Get("Reset_ConfirmKeep"),
+            TextWrapping = TextWrapping.Wrap,
+            FontSize = 12,
+            Foreground = secondary,
+            Margin = new Thickness(0, 10, 0, 0)
+        });
+
+        panel.Children.Add(new TextBlock
+        {
+            Text = L.Get("Reset_ConfirmSummary", plan.Count, SteamResetService.FormatSize(plan.TotalBytes)),
+            TextWrapping = TextWrapping.Wrap,
+            Margin = new Thickness(0, 10, 0, 0)
+        });
+
+        panel.Children.Add(new Border
+        {
+            Background = Application.Current.TryFindResource("SystemFillColorCautionBackgroundBrush") as Brush ?? Brushes.Transparent,
+            CornerRadius = new CornerRadius(6),
+            Padding = new Thickness(10, 8, 10, 8),
+            Margin = new Thickness(0, 12, 0, 0),
+            Child = new TextBlock
+            {
+                Text = L.Get("Reset_ConfirmWarn"),
+                TextWrapping = TextWrapping.Wrap,
+                Foreground = Application.Current.TryFindResource("SystemFillColorCautionBrush") as Brush ?? Brushes.Orange
+            }
+        });
+
+        var dlg = new ContentDialog
+        {
+            Title = L.Get("Reset_ConfirmTitle"),
+            Content = new ScrollViewer
+            {
+                Content = panel,
+                MaxHeight = 440,
+                VerticalScrollBarVisibility = ScrollBarVisibility.Auto
+            },
+            PrimaryButtonText = L.Get("Reset_ConfirmOk"),
+            CloseButtonText = L.Get("Common_Cancel"),
+            DefaultButton = ContentDialogButton.Close
+        };
+        return await ContentDialogGate.ShowAsync(dlg) == ContentDialogResult.Primary;
     }
 
     private async Task FetchTomlFilesAsync()

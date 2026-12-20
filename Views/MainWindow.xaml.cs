@@ -59,6 +59,7 @@ public partial class MainWindow : Window
     private readonly CrackToolView _crackToolView;
     private readonly AboutView _aboutView;
     private readonly IOpenSteamToolService _openSteamToolService;
+    private readonly ISteamResetService _steamResetService;
     private TrayIconManager? _trayIcon;
     private bool _exitRequested;
 
@@ -77,11 +78,12 @@ public partial class MainWindow : Window
     private const double MinPaneLength = 105;
     private const double PaneChromeWidth = 80;
 
-    public MainWindow(MainViewModel viewModel, SettingsViewModel settingsViewModel, ScriptDownloadViewModel scriptDownloadViewModel, ExtractionViewModel extractionViewModel, TrainerViewModel trainerViewModel, AchievementViewModel achievementViewModel, AuthorizationViewModel authorizationViewModel, ManifestViewModel manifestViewModel, CloudSaveViewModel cloudSaveViewModel, OnlineFixViewModel onlineFixViewModel, FamilyShareViewModel familyShareViewModel, CrackToolViewModel crackToolViewModel, ISettingsService settingsService, ISteamPathService steamPathService, IOpenSteamToolService openSteamToolService)
+    public MainWindow(MainViewModel viewModel, SettingsViewModel settingsViewModel, ScriptDownloadViewModel scriptDownloadViewModel, ExtractionViewModel extractionViewModel, TrainerViewModel trainerViewModel, AchievementViewModel achievementViewModel, AuthorizationViewModel authorizationViewModel, ManifestViewModel manifestViewModel, CloudSaveViewModel cloudSaveViewModel, OnlineFixViewModel onlineFixViewModel, FamilyShareViewModel familyShareViewModel, CrackToolViewModel crackToolViewModel, ISettingsService settingsService, ISteamPathService steamPathService, IOpenSteamToolService openSteamToolService, ISteamResetService steamResetService)
     {
         InitializeComponent();
         CurrentPage = "Home";
         _openSteamToolService = openSteamToolService;
+        _steamResetService = steamResetService;
         _dropHintHideTimer.Tick += (_, _) => { _dropHintHideTimer.Stop(); HideDropHint(DropHintGrid); HideDropHint(DropAuthHintGrid); };
 
         _viewModel = viewModel;
@@ -941,7 +943,7 @@ public partial class MainWindow : Window
     // OST 管理独立成窗后不再走二级菜单：模态打开，同一时刻只允许一个实例
     private void OpenSteamToolWindow()
     {
-        var win = new OpenSteamToolWindow(_openSteamToolService, _steamPathService) { Owner = this };
+        var win = new OpenSteamToolWindow(_openSteamToolService, _steamPathService, _steamResetService) { Owner = this };
         win.ShowDialog();
     }
 
