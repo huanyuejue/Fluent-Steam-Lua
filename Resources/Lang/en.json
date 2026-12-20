@@ -2360,5 +2360,6 @@
   "App_ImageLoadFailedLog": "Failed to load update log image: {0} ({1})",
   "App_ImageClickHint": "Click to view larger",
   "App_ImageOpenFailedLog": "Failed to open update log image: {0} ({1})",
-  "Settings_LanguageFollowSystem": "Follow system"
+  "Settings_LanguageFollowSystem": "Follow system",
+  "GitHub_RateLimitExceeded": "Your IP address has hit GitHub's rate limit of 60 requests per hour. Please change your IP address and try again (if you are using a proxy or VPN, turn off the proxy or switch to another node; if downloads are slow after turning it off, go to Settings → Sources in the app and switch Download Mirror to a non-direct source)."
 }

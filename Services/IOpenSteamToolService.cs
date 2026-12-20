@@ -194,7 +194,7 @@ public class OpenSteamToolService : IOpenSteamToolService
         var json = await _httpClientProvider.SendWithProxyRetryAsync(
             "open-steam-tool",
             TimeSpan.FromSeconds(120),
-            client => client.GetStringAsync(GitHubLatestUrl),
+            client => GitHubRateLimit.GetStringAsync(client, GitHubLatestUrl),
             HttpHeaderHelper.ConfigureApp);
         using var doc = JsonDocument.Parse(json);
         var tag = doc.RootElement.GetProperty("tag_name").GetString() ?? "0.0.0";

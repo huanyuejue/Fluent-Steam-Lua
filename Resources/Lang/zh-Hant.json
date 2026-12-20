@@ -2360,5 +2360,6 @@
   "App_ImageLoadFailedLog": "更新日誌圖片加載失敗：{0}（{1}）",
   "App_ImageClickHint": "點擊查看大圖",
   "App_ImageOpenFailedLog": "打開更新日誌圖片失敗：{0}（{1}）",
-  "Settings_LanguageFollowSystem": "跟隨系統"
+  "Settings_LanguageFollowSystem": "跟隨系統",
+  "GitHub_RateLimitExceeded": "您的 IP 地址已觸發 Github 的每小時60次請求的限流規則，請更換您的 IP 地址後再次嘗試（如使用了代理或VPN，關閉代理或者切換節點即可，若覺得關閉代理後下載慢，請前往軟件設置內的接口設置，把鏡像加速源切換為非直連的接口）"
 }

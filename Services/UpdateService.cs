@@ -29,7 +29,7 @@ public class UpdateService : IUpdateService
         var json = await _httpClientProvider.SendWithProxyRetryAsync(
             "app-update-check",
             TimeSpan.FromSeconds(20),
-            client => client.GetStringAsync(LatestReleaseApiUrl, ct),
+            client => GitHubRateLimit.GetStringAsync(client, LatestReleaseApiUrl, ct),
             HttpHeaderHelper.ConfigureApp);
 
         using var doc = JsonDocument.Parse(json);
