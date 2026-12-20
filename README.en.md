@@ -1,22 +1,38 @@
-# Fluent Steam Lua Manager
+<div align="center">
+  <img src="https://raw.githubusercontent.com/huanyuejue/Fluent-Steam-Lua/main/Assets/app.png" width="160" alt="Fluent Steam Lua Manager icon">
 
-<p>
-  <a href="README.md">
-    <img src="https://flagcdn.com/w40/cn.png" width="22" alt="China flag">
-    简体中文
-  </a>
-  &nbsp;|&nbsp;
-  <a href="README.en.md">
-    <img src="https://flagcdn.com/w40/us.png" width="22" alt="United States flag">
-    <b>English</b>
-  </a>
-</p>
+  <h1>Fluent Steam Lua Manager</h1>
 
-A modern, lightweight Steam Lua library manager built with WPF + Fluent Design. Currently supports OpenSteamTool only.
+  <p><strong>A modern, lightweight Steam Lua library manager built with WPF + Fluent Design. Currently supports OpenSteamTool only.</strong></p>
 
-> Project page: https://huanyuejue.github.io/Fluent-Steam-Lua/
+  <p>
+    <img src="https://img.shields.io/badge/.NET-8.0-512bd4?logo=dotnet&logoColor=white" alt=".NET 8">
+    <img src="https://img.shields.io/badge/WPF-Fluent%20Design-512bd4" alt="WPF + Fluent Design">
+    <img src="https://img.shields.io/badge/Windows-10%201809%2B%20%7C%2011-0078d6?logo=windows&logoColor=white" alt="Windows 10 1809+ / Windows 11">
+    <a href="LICENSE"><img src="https://img.shields.io/badge/License-zlib-2ea44f" alt="zlib License"></a>
+    <a href="https://deepwiki.com/huanyuejue/Fluent-Steam-Lua"><img src="https://deepwiki.com/badge.svg" alt="Ask DeepWiki"></a>
+  </p>
 
-> FSL Telegram group: [Click to join](https://t.me/FluentSL)
+  <p>
+    <a href="https://t.me/FluentSL"><img src="https://img.shields.io/badge/Telegram-Chat-26A5E4?logo=telegram&logoColor=white" alt="FSL Telegram group"></a>
+  </p>
+  <p>
+    <a href="README.md">
+      <img src="https://flagcdn.com/w40/cn.png" width="22" alt="China flag">
+      简体中文
+    </a>
+    &nbsp;|&nbsp;
+    <a href="README.zh-Hant.md">
+      <img src="https://flagcdn.com/w40/tw.png" width="22" alt="Taiwan flag">
+      繁體中文
+    </a>
+    &nbsp;|&nbsp;
+    <a href="README.en.md">
+      <img src="https://flagcdn.com/w40/us.png" width="22" alt="United States flag">
+      <b>English</b>
+    </a>
+  </p>
+</div>
 
 ## Preview
 
@@ -43,23 +59,36 @@ A modern, lightweight Steam Lua library manager built with WPF + Fluent Design. 
 
 #### Library Management
 - Auto-reads imported games and shows cover art and localized names (three switchable layouts)
-- Search and import new games by AppID or game name
+- Search and preview, then import new games (by AppID or game name)
+- Batch import from Steam links: paste multiple links, or drag them onto the library page
+- One-click import from the Steam store page (enable it in Settings)
 - Check DLC import status for the current game's manifest, with one-click DLC completion
 - Extract Lua manifests, achievement Bin files and Manifest files from games you own on a retail Steam account
 - Quickly disable or enable a game's Lua manifest without deleting it
 - Pin a game's manifest to the latest or currently installed version
-- Extract and use Denuvo authorization data (appticket and eticket)
 - Manifest monitoring auto-fetches manifests to work around download failures caused by network issues
 - One-click search and download for 480 and OnlineFix multiplayer patches
+- Share local keys to the community key library (SteamQD.CLI)
+
+#### Authorization
+- Extract or import Denuvo authorization tickets (appticket / eticket); valid for about 30 minutes
+- Clear leftover authorization data for a given AppID, and jump straight to its registry key
 
 #### Trainers
 - Search, download and manage game trainers (FLiNG)
 - Bind a trainer to a game process so it launches automatically with the game
 - After binding, optionally auto-activate specific trainer features when the trainer starts
 
+#### Family Sharing
+- Family Sharing co-play: borrowed family-library games run under your own license, so two machines can play the same shared game at once
+- Enabled games do not report their running state to Steam, so they do not take up a family sharing slot
+
 #### Kernel
 - A personally maintained fork of OpenSteamTool
-- Quick install / update / uninstall of the OpenSteamTool kernel
+- Quick install / update / uninstall / disable / enable of the OpenSteamTool kernel
+- Switch between the dwmapi and version injection modes
+- Fetch opensteamtool.toml with one click
+- Purify the environment: restore Steam to its initial clean state (games and saves are kept)
 - Customizable scan location for Lua manifest files
 - Broadcast real play status to friends for Lua-imported games
 - Hot-switch the upstream manifest source used by the kernel
@@ -87,17 +116,19 @@ A modern, lightweight Steam Lua library manager built with WPF + Fluent Design. 
 
 #### Other
 - Automatic file change monitoring and cache refresh
-- Modern Fluent Design interface, built with WPF for easy debugging
+- Modern Fluent Design interface, built with WPF
 - Theme support: follow system / dark / light
 - Backdrop support: Acrylic / Mica / none
-- Multi-language UI (Simplified Chinese / English), switchable in settings with immediate effect and no restart
-- Automatic update check (can be disabled)
+- Multi-language UI (Simplified Chinese / Traditional Chinese / English), follows the system language by default, switchable in settings with immediate effect and no restart
+- Automatic app and kernel update checks (can be disabled separately)
+- Picks the download mirror by IP region at startup (gh-proxy.com in mainland China, direct elsewhere)
+- Optionally disable Steam auto-updates (writes `steam.cfg` into the Steam folder)
 - Built-in issue feedback channel
 
 ## Requirements
 
 - Windows 10 1809+ / Windows 11
-- [.NET 8 Runtime](https://dotnet.microsoft.com/download/dotnet/8.0)
+- [.NET 8 Runtime](https://dotnet.microsoft.com/download/dotnet/8.0) (not bundled with the release packages; install it separately)
 
 ## Building
 
