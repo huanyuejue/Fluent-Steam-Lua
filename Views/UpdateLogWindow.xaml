@@ -1,0 +1,66 @@
+<Window x:Class="SteamLuaManager.Views.UpdateLogWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:l="clr-namespace:SteamLuaManager.Markup"
+        Width="500" SizeToContent="Height"
+        ResizeMode="NoResize" ShowInTaskbar="False"
+        WindowStartupLocation="CenterOwner"
+        TextOptions.TextFormattingMode="Display"
+        TextOptions.TextRenderingMode="Grayscale"
+        UseLayoutRounding="True"
+        SnapsToDevicePixels="True">
+    <Grid Margin="24,20,24,18">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <!-- 顶部标题区：无标题栏窗口靠这里按住拖动 -->
+        <Grid Grid.Row="0" Background="Transparent" MouseLeftButtonDown="DragArea_MouseLeftButtonDown">
+            <TextBlock x:Name="TitleText" FontSize="24" FontWeight="SemiBold"
+                       Foreground="{DynamicResource TextFillColorPrimaryBrush}"/>
+        </Grid>
+
+        <Border Grid.Row="1" CornerRadius="8" Padding="16,12" Margin="0,16,0,16"
+                Background="{DynamicResource ControlFillColorDefaultBrush}"
+                BorderBrush="{DynamicResource SurfaceStrokeColorDefaultBrush}"
+                BorderThickness="1"
+                MouseLeftButtonDown="DragArea_MouseLeftButtonDown">
+            <StackPanel>
+                <TextBlock x:Name="CurrentVersionText" FontSize="15" Margin="0,2,0,2"
+                           Foreground="{DynamicResource TextFillColorPrimaryBrush}"/>
+                <TextBlock x:Name="LatestVersionText" FontSize="15" Margin="0,2,0,2"
+                           Foreground="{DynamicResource TextFillColorPrimaryBrush}"/>
+            </StackPanel>
+        </Border>
+
+        <TextBlock Grid.Row="2" Text="{l:Loc App_Changelog}" FontSize="15" FontWeight="SemiBold" Margin="0,0,0,8"
+                   Foreground="{DynamicResource TextFillColorPrimaryBrush}"/>
+
+        <Border x:Name="LogBorder" Grid.Row="3" CornerRadius="8" MaxHeight="420" Padding="16,12,16,12"
+                Background="{DynamicResource LayerFillColorDefaultBrush}"
+                BorderBrush="{DynamicResource SurfaceStrokeColorDefaultBrush}"
+                BorderThickness="1"/>
+
+        <Grid Grid.Row="4" Margin="0,16,0,0">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto"/>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+            <!-- 取消放左下，主操作与去发布页放右下 -->
+            <Button x:Name="CloseButton" Grid.Column="0"
+                    IsCancel="True" Click="CloseButton_Click"/>
+            <StackPanel Grid.Column="2" Orientation="Horizontal">
+                <Button x:Name="OpenReleaseButton"
+                        Margin="0,0,8,0" Click="OpenReleaseButton_Click"/>
+                <Button x:Name="UpdateButton"
+                        Style="{StaticResource AccentButtonStyle}"
+                        Click="UpdateButton_Click"/>
+            </StackPanel>
+        </Grid>
+    </Grid>
+</Window>

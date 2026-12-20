@@ -2354,5 +2354,10 @@
   "Reset_StartSteamBody": "是否现在启动 Steam，让它自动重新下载客户端？",
   "Reset_StartSteamOk": "立即启动",
   "Reset_LogDone": "已恢复纯净 Steam：删除 {0} 个文件，释放 {1} MB",
-  "Reset_LogDeleteFailed": "删除失败：{0}（{1}）"
+  "Reset_LogDeleteFailed": "删除失败：{0}（{1}）",
+  "App_ImageLoading": "图片加载中…",
+  "App_ImageLoadFailed": "图片加载失败",
+  "App_ImageLoadFailedLog": "更新日志图片加载失败：{0}（{1}）",
+  "App_ImageClickHint": "点击查看大图",
+  "App_ImageOpenFailedLog": "打开更新日志图片失败：{0}（{1}）"
 }

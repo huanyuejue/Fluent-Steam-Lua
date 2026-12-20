@@ -491,22 +491,19 @@ public partial class OpenSteamToolWindow : Window
                 }
             }
 
-            var updateDialog = new ContentDialog
+            var updateWindow = new UpdateLogWindow(
+                L.Get("Main_UpdateAvail"), localDisplay, remoteVersion, remote.ReleaseNotes,
+                L.Get("Main_Update"), L.Get("Main_GoRelease"), L.Get("Common_Cancel"))
             {
-                Title = L.Get("Main_UpdateAvail"),
-                Content = BuildKernelUpdateContent(localDisplay, remoteVersion, remote.ReleaseNotes),
-                PrimaryButtonText = L.Get("Main_Update"),
-                SecondaryButtonText = L.Get("Main_GoRelease"),
-                CloseButtonText = L.Get("Common_Cancel"),
-                DefaultButton = ContentDialogButton.Primary
+                Owner = this
             };
-            var dialogResult = await ContentDialogGate.ShowAsync(updateDialog);
-            if (dialogResult == ContentDialogResult.Secondary)
+            updateWindow.ShowDialog();
+            if (updateWindow.Action == UpdateLogAction.OpenReleasePage)
             {
                 Process.Start(new ProcessStartInfo(releaseUrl) { UseShellExecute = true });
                 return;
             }
-            if (dialogResult != ContentDialogResult.Primary) return;
+            if (updateWindow.Action != UpdateLogAction.Update) return;
 
             if (!await RunKernelDownloadAsync(downloadUrl))
                 return;
@@ -521,87 +518,6 @@ public partial class OpenSteamToolWindow : Window
         {
             await ShowDialogAsync(L.Get("Main_DialogError"), L.Get("Main_UpdCheckFailed", ex.Message));
         }
-    }
-
-    // 内核更新弹窗内容：版本卡片 + 更新说明区，与软件更新框保持同一套观感。
-    // 说明只显示上游"更新内容"那一节，安装步骤放在发布页里看
-    private static StackPanel BuildKernelUpdateContent(string localVersion, string remoteVersion, string releaseNotes)
-    {
-        var content = new StackPanel { MaxWidth = 460 };
-
-        var card = new Border
-        {
-            CornerRadius = new CornerRadius(8),
-            Padding = new Thickness(16, 12, 16, 12),
-            Margin = new Thickness(0, 0, 0, 16)
-        };
-        card.SetResourceReference(Border.BackgroundProperty, "ControlFillColorDefaultBrush");
-        card.SetResourceReference(Border.BorderBrushProperty, "SurfaceStrokeColorDefaultBrush");
-        card.BorderThickness = new Thickness(1);
-        var cardStack = new StackPanel();
-        cardStack.Children.Add(BuildVersionRow(L.Get("App_CurrentVersion"), localVersion));
-        cardStack.Children.Add(BuildVersionRow(L.Get("App_LatestVersion"), remoteVersion));
-        card.Child = cardStack;
-        content.Children.Add(card);
-
-        var logTitle = new TextBlock
-        {
-            Text = L.Get("App_Changelog"),
-            FontWeight = FontWeights.SemiBold,
-            Margin = new Thickness(0, 0, 0, 8)
-        };
-        logTitle.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorPrimaryBrush");
-        content.Children.Add(logTitle);
-
-        var logBorder = new Border
-        {
-            CornerRadius = new CornerRadius(8),
-            MaxHeight = 300,
-            Padding = new Thickness(16, 12, 16, 12)
-        };
-        logBorder.SetResourceReference(Border.BackgroundProperty, "LayerFillColorDefaultBrush");
-        logBorder.SetResourceReference(Border.BorderBrushProperty, "SurfaceStrokeColorDefaultBrush");
-        logBorder.BorderThickness = new Thickness(1);
-
-        if (!string.IsNullOrWhiteSpace(releaseNotes))
-        {
-            logBorder.Child = new FlowDocumentScrollViewer
-            {
-                MaxHeight = 280,
-                VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-                HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
-                // 与文档正文用同一份字体实例：不设会回退到默认字体，中文观感明显不一致
-                FontFamily = MarkdownRenderer.BodyFont,
-                Document = MarkdownRenderer.Render(releaseNotes),
-                // 右侧留白避开滚动条（内边距由文档 PagePadding 控制，这里只管控件外边距）
-                Margin = new Thickness(0, 0, 16, 0),
-                IsToolBarVisible = false,
-                IsSelectionEnabled = true
-            };
-        }
-        else
-        {
-            logBorder.Child = new TextBlock
-            {
-                Text = L.Get("App_NoChangelog"),
-                Opacity = 0.6
-            };
-        }
-        content.Children.Add(logBorder);
-        return content;
-    }
-
-    // 版本行：左标签右值，标签用次要色
-    private static StackPanel BuildVersionRow(string label, string value)
-    {
-        var row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 2, 0, 2) };
-        var labelText = new TextBlock { Text = label, Margin = new Thickness(0, 0, 8, 0), Opacity = 0.7 };
-        labelText.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorPrimaryBrush");
-        var valueText = new TextBlock { Text = value, FontWeight = FontWeights.SemiBold };
-        valueText.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorPrimaryBrush");
-        row.Children.Add(labelText);
-        row.Children.Add(valueText);
-        return row;
     }
 
     private async Task ToggleKernelAsync()

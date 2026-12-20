@@ -2354,5 +2354,10 @@
   "Reset_StartSteamBody": "Start Steam now so it can download the client again?",
   "Reset_StartSteamOk": "Start Now",
   "Reset_LogDone": "Restored clean Steam: removed {0} files, freed {1} MB",
-  "Reset_LogDeleteFailed": "Delete failed: {0} ({1})"
+  "Reset_LogDeleteFailed": "Delete failed: {0} ({1})",
+  "App_ImageLoading": "Loading image…",
+  "App_ImageLoadFailed": "Failed to load image",
+  "App_ImageLoadFailedLog": "Failed to load update log image: {0} ({1})",
+  "App_ImageClickHint": "Click to view larger",
+  "App_ImageOpenFailedLog": "Failed to open update log image: {0} ({1})"
 }

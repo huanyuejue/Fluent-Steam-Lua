@@ -546,95 +546,36 @@ public partial class App : Application
         catch { }
     }
 
+    private static UpdateLogWindow? _updateLogWindow;
+
     private static async Task ShowUpdateLogDialogAsync(UpdateCheckResult result)
     {
-        var content = new StackPanel
+        // 同时只保留一个更新日志窗口：重复触发时把已有窗口带到前面
+        if (_updateLogWindow != null)
         {
-            MaxWidth = 440
-        };
-
-        // 版本信息卡片
-        var versionCard = new Border
-        {
-            CornerRadius = new CornerRadius(8),
-            Padding = new Thickness(16, 12, 16, 12),
-            Margin = new Thickness(0, 0, 0, 16)
-        };
-        versionCard.SetResourceReference(Border.BackgroundProperty, "ControlFillColorDefaultBrush");
-        versionCard.SetResourceReference(Border.BorderBrushProperty, "SurfaceStrokeColorDefaultBrush");
-        versionCard.BorderThickness = new Thickness(1);
-        var versionStack = new StackPanel();
-        versionStack.Children.Add(BuildVersionRow(L.Get("App_CurrentVersion"), result.CurrentVersion.ToString()));
-        versionStack.Children.Add(BuildVersionRow(L.Get("App_LatestVersion"), result.TagName));
-        versionCard.Child = versionStack;
-        content.Children.Add(versionCard);
-
-        // 更新日志标题
-        var logTitle = new TextBlock
-        {
-            Text = L.Get("App_Changelog"),
-            FontWeight = FontWeights.SemiBold,
-            Margin = new Thickness(0, 0, 0, 8)
-        };
-        logTitle.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorPrimaryBrush");
-        content.Children.Add(logTitle);
-
-        // 日志区域卡片
-        var logBorder = new Border
-        {
-            CornerRadius = new CornerRadius(8),
-            MaxHeight = 300
-        };
-        logBorder.SetResourceReference(Border.BackgroundProperty, "LayerFillColorDefaultBrush");
-        logBorder.SetResourceReference(Border.BorderBrushProperty, "SurfaceStrokeColorDefaultBrush");
-        logBorder.BorderThickness = new Thickness(1);
-        logBorder.Padding = new Thickness(16, 12, 16, 12);
-
-        if (!string.IsNullOrWhiteSpace(result.ReleaseNotes))
-        {
-            // 走 Markdown 渲染，标题/粗体/代码/链接有真实排版；右侧留白避开滚动条
-            var viewer = new FlowDocumentScrollViewer
-            {
-                MaxHeight = 280,
-                VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-                HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
-                // 控件自身也要这套设置：它不继承外部 TextBlock 样式，缺了会让正文回退到默认字体
-                FontFamily = MarkdownRenderer.BodyFont,
-                Document = MarkdownRenderer.Render(result.ReleaseNotes),
-                // 右侧留白避开滚动条（内边距由文档自己的 PagePadding 控制，这里只管控件外边距）
-                Margin = new Thickness(0, 0, 16, 0),
-                // 只读展示，关掉自带的查找/缩放工具条
-                IsToolBarVisible = false,
-                IsSelectionEnabled = true
-            };
-            logBorder.Child = viewer;
+            _updateLogWindow.Activate();
+            return;
         }
+
+        var window = new UpdateLogWindow(result);
+        if (Application.Current?.MainWindow is { } owner && !ReferenceEquals(owner, window))
+            window.Owner = owner;
         else
+            window.WindowStartupLocation = WindowStartupLocation.CenterScreen;
+
+        _updateLogWindow = window;
+        try
         {
-            logBorder.Child = new TextBlock
-            {
-                Text = L.Get("App_NoChangelog"),
-                Opacity = 0.6
-            };
+            window.ShowDialog();
         }
-        content.Children.Add(logBorder);
-
-        var dialog = new ContentDialog
+        finally
         {
-            Title = result.HasUpdate ? L.Get("App_UpdateAvailableTitle") : L.Get("App_VersionInfoTitle"),
-            Content = content,
-            PrimaryButtonText = result.HasUpdate ? L.Get("App_UpdateNow") : L.Get("App_OpenDownloadPage"),
-            CloseButtonText = L.Get("App_Later"),
-            DefaultButton = ContentDialogButton.Primary
-        };
-        if (result.HasUpdate)
-            dialog.SecondaryButtonText = L.Get("App_OpenDownloadPage");
+            _updateLogWindow = null;
+        }
 
-        var dialogResult = await ContentDialogGate.ShowAsync(dialog);
-        if (dialogResult == ContentDialogResult.Secondary
-            || (!result.HasUpdate && dialogResult == ContentDialogResult.Primary))
+        if (window.Action == UpdateLogAction.OpenReleasePage)
             Process.Start(new ProcessStartInfo(result.ReleaseUrl) { UseShellExecute = true });
-        else if (result.HasUpdate && dialogResult == ContentDialogResult.Primary)
+        else if (window.Action == UpdateLogAction.Update && result.HasUpdate)
             await RunAppUpdateAsync(result);
     }
 
@@ -723,18 +664,6 @@ public partial class App : Application
             dialog.CloseButtonText = L.Get("App_Close");
             await showTask;
         }
-    }
-
-    private static TextBlock BuildVersionRow(string label, string value)
-    {
-        var row = new TextBlock
-        {
-            FontSize = 14,
-            Margin = new Thickness(0, 2, 0, 2),
-            Text = $"{label}：{value}"
-        };
-        row.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorPrimaryBrush");
-        return row;
     }
 
     private static void ConfigureServices(IServiceCollection services)
