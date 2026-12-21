@@ -7,6 +7,7 @@ using iNKORE.UI.WPF.Modern.Controls.Helpers;
 using iNKORE.UI.WPF.Modern.Controls.Primitives;
 using iNKORE.UI.WPF.Modern.Helpers.Styles;
 using Microsoft.Extensions.DependencyInjection;
+using SteamLuaManager.Controls;
 using SteamLuaManager.Services;
 
 namespace SteamLuaManager.Views;
@@ -66,7 +67,7 @@ public partial class UpdateLogWindow : Window
 
         if (!string.IsNullOrWhiteSpace(releaseNotes))
         {
-            LogBorder.Child = new FlowDocumentScrollViewer
+            LogBorder.Child = new SmoothFlowDocumentScrollViewer
             {
                 MaxHeight = 400,
                 VerticalScrollBarVisibility = ScrollBarVisibility.Auto,

@@ -11,31 +11,17 @@ using System.Text.RegularExpressions;
 
 namespace SteamLuaManager.Services;
 
-// 注入入口（二选一）：Dwmapi 反作弊友好（默认），Version 用于首载隔离
-public enum InjectionMode
-{
-    None,
-    Dwmapi,
-    Version
-}
-
-// 磁盘上两个入口 DLL 的激活组合（只看激活文件是否存在）：
-// 内核启用态下用来区分「两个都激活」与「一个都没激活」两种异常配置
-public enum InjectionEntryState
-{
-    None,       // 无激活入口（未安装 / 内核禁用 / 两个入口都在 .disabled）
-    Dwmapi,     // 仅 dwmapi 激活
-    Version,    // 仅 version 激活
-    BothActive  // 两个都激活：version 先注入、实际生效的是它
-}
-
 public interface IOpenSteamToolService
 {
     bool IsInstalled { get; }
     bool HasDisabledKernel { get; }
+    // dwmapi 注入入口是否就位（新版内核只用这一个入口）
+    bool HasInjectionEntry { get; }
     string? GetSteamPath();
     Task<string?> GetLocalVersionAsync();
     Task<KernelRemoteInfo> GetRemoteInfoAsync();
+    // 历史版本：GitHub 发布列表里最新的 count 条（含更新内容），按发布时间倒序
+    Task<IReadOnlyList<KernelReleaseInfo>> GetRecentReleasesAsync(int count = 10);
     // 远端最新 release 信息：ReleaseNotes 只含"更新内容"一节，供弹窗展示
     Task InstallAsync(string downloadUrl, IProgress<string>? status = null, IProgress<int>? downloadProgress = null, CancellationToken ct = default);
     Task UninstallAsync();
@@ -43,12 +29,6 @@ public interface IOpenSteamToolService
     IReadOnlyList<string> GetInstalledKernelFiles();
     Task<int> DisableKernelAsync();
     Task<int> EnableKernelAsync();
-    // 当前生效的注入入口；内核被禁用或未安装时返回 None
-    InjectionMode GetInjectionMode();
-    // 磁盘上两个入口 DLL 的激活组合，供界面区分双入口冲突/缺入口两种异常
-    InjectionEntryState GetEntryState();
-    // 切换注入入口；要求内核处于启用态（入口文件可改名），Steam 需已关闭
-    Task SwitchInjectionModeAsync(InjectionMode mode);
     Task<IReadOnlyList<ForeignKernelFile>> ScanForeignKernelsAsync();
     Task<SteamDllTomlInfo?> DetectSteamDllInfoAsync();
     Task<IReadOnlyList<TomlFetchResult>> FetchTomlFilesAsync(SteamDllTomlInfo info, IProgress<string>? status = null, IProgress<int>? downloadProgress = null, CancellationToken ct = default);
@@ -67,6 +47,9 @@ public sealed record ForeignKernelFile(string RelativePath, string Owner);
 // 远端最新内核信息：ReleaseNotes 是截取后的"更新内容"段落，供更新弹窗展示
 public sealed record KernelRemoteInfo(string Version, string DownloadUrl, string ReleaseUrl, string ReleaseNotes);
 
+// 历史版本条目：版本号（tag）、发布页、发布时间与更新内容
+public sealed record KernelReleaseInfo(string Version, string DownloadUrl, string ReleaseUrl, DateTimeOffset? PublishedAt, string ReleaseNotes);
+
 public class OpenSteamToolService : IOpenSteamToolService
 {
     private readonly IHttpClientProvider _httpClientProvider;
@@ -78,18 +61,24 @@ public class OpenSteamToolService : IOpenSteamToolService
     private static string GitHubLatestUrl => $"https://api.github.com/repos/{GitHubOwner}/{GitHubRepo}/releases/latest";
     // 内核本体（核心 + 副加载器）：禁用/启用内核时整体施加/移除停用后缀
     private static readonly string[] KernelBodyDlls = ["OpenSteamTool.dll", "xinput1_4.dll"];
-    // 注入入口（二选一）：dwmapi 反作弊友好（默认），version 用于首载隔离
+    // 注入入口：当前内核只用 dwmapi（由 bin\vgui2_s.dll 加载）；
+    // 旧版内核的 version 入口已弃用，禁用与卸载时仍按这份清单清理遗留文件
     private static readonly string[] InjectionEntryDlls = ["dwmapi.dll", "version.dll"];
     private const string DefaultInjectionEntry = "dwmapi.dll";
     // 禁用内核用独立后缀：与注入入口停用用的 .disabled 分开，
-    // 否则出厂即停用的 version.dll.disabled 会被误判成「内核被禁用」
+    // 否则旧版出厂自带的 version.dll.disabled 会被误判成「内核被禁用」
     private const string KernelDisabledSuffix = ".off";
-    // 注入入口停用后缀：沿用 OST 出厂约定（出厂的 version.dll.disabled 即由此而来）
+    // 注入入口停用后缀：旧版切换入口时留下的停用副本用这个后缀
     private const string EntryDisabledSuffix = ".disabled";
-    // 安装包内允许落盘的文件：含出厂即停用的入口副本（version.dll.disabled）
+    // 旧版入口文件（激活 / 停用 / 禁用形态）：新版内核只用 dwmapi 入口，安装与启用时会清掉这些遗留
+    private static readonly string[] LegacyEntryFiles =
+    [
+        "version.dll", "version.dll.disabled", "version.dll.off", "dwmapi.dll.disabled"
+    ];
+    // 安装包内允许落盘的文件：新版内核只有 dwmapi 入口，不再带 version 入口
     private static readonly HashSet<string> InstallWhitelist = new(StringComparer.OrdinalIgnoreCase)
     {
-        "dwmapi.dll", "version.dll", "dwmapi.dll.disabled", "version.dll.disabled", "xinput1_4.dll", "OpenSteamTool.dll"
+        "dwmapi.dll", "xinput1_4.dll", "OpenSteamTool.dll"
     };
     private static readonly Dictionary<string, string> EmbeddedVersionMap = new()
     {
@@ -124,7 +113,7 @@ public class OpenSteamToolService : IOpenSteamToolService
     public bool IsInstalled => _steamPathService.DetectSteamToolType() == SteamToolType.OpenSteamTool;
 
     // 内核本体（核心/副加载器）存在 .off 停用副本即视为内核被禁用；
-    // 只看本体不看入口，避免出厂 version.dll.disabled 干扰判断
+    // 只看本体不看入口，避免旧版遗留的入口停用副本干扰判断
     public bool HasDisabledKernel
     {
         get
@@ -134,6 +123,24 @@ public class OpenSteamToolService : IOpenSteamToolService
                 var steamPath = GetSteamPath();
                 if (string.IsNullOrEmpty(steamPath)) return false;
                 return KernelBodyDlls.Any(dll => File.Exists(Path.Combine(steamPath, dll + KernelDisabledSuffix)));
+            }
+            catch
+            {
+                return false;
+            }
+        }
+    }
+
+    // dwmapi 注入入口是否就位
+    public bool HasInjectionEntry
+    {
+        get
+        {
+            try
+            {
+                var steamPath = GetSteamPath();
+                return !string.IsNullOrEmpty(steamPath) &&
+                       File.Exists(Path.Combine(steamPath, DefaultInjectionEntry));
             }
             catch
             {
@@ -189,6 +196,19 @@ public class OpenSteamToolService : IOpenSteamToolService
         return Task.FromResult<string?>(null);
     }
 
+    // release 的安装包资产：名称带 -Release 的 zip（Debug 包不要）
+    private static string ReadReleaseDownloadUrl(JsonElement release)
+    {
+        if (!release.TryGetProperty("assets", out var assets)) return "";
+        foreach (var asset in assets.EnumerateArray())
+        {
+            var name = asset.TryGetProperty("name", out var nameEl) ? nameEl.GetString() ?? "" : "";
+            if (name.Contains("-Release") && name.EndsWith(".zip"))
+                return asset.TryGetProperty("browser_download_url", out var urlEl) ? urlEl.GetString() ?? "" : "";
+        }
+        return "";
+    }
+
     public async Task<KernelRemoteInfo> GetRemoteInfoAsync()
     {
         var json = await _httpClientProvider.SendWithProxyRetryAsync(
@@ -201,24 +221,45 @@ public class OpenSteamToolService : IOpenSteamToolService
         var releaseUrl = doc.RootElement.TryGetProperty("html_url", out var htmlUrl)
             ? htmlUrl.GetString() ?? ""
             : $"https://github.com/{GitHubOwner}/{GitHubRepo}/releases/tag/{tag}";
-        var downloadUrl = "";
-        if (doc.RootElement.TryGetProperty("assets", out var assets))
-        {
-            foreach (var asset in assets.EnumerateArray())
-            {
-                var name = asset.GetProperty("name").GetString() ?? "";
-                if (name.Contains("-Release") && name.EndsWith(".zip"))
-                {
-                    downloadUrl = asset.GetProperty("browser_download_url").GetString() ?? "";
-                    break;
-                }
-            }
-        }
+        var downloadUrl = ReadReleaseDownloadUrl(doc.RootElement);
         // 更新说明只取"更新内容"那一节：安装方法动辄几十行，弹窗里没必要展示
         var notes = doc.RootElement.TryGetProperty("body", out var bodyElement)
             ? ExtractUpdateNotes(bodyElement.GetString(), tag)
             : "";
         return new KernelRemoteInfo(tag, downloadUrl, releaseUrl, notes);
+    }
+
+    // 历史版本列表：GitHub releases 按发布时间倒序，per_page 直接只要前 count 条
+    public async Task<IReadOnlyList<KernelReleaseInfo>> GetRecentReleasesAsync(int count = 10)
+    {
+        var perPage = Math.Clamp(count, 1, 30);
+        var url = $"https://api.github.com/repos/{GitHubOwner}/{GitHubRepo}/releases?per_page={perPage}";
+        var json = await _httpClientProvider.SendWithProxyRetryAsync(
+            "open-steam-tool",
+            TimeSpan.FromSeconds(120),
+            client => GitHubRateLimit.GetStringAsync(client, url),
+            HttpHeaderHelper.ConfigureApp);
+
+        var list = new List<KernelReleaseInfo>();
+        using var doc = JsonDocument.Parse(json);
+        foreach (var release in doc.RootElement.EnumerateArray())
+        {
+            if (list.Count >= count) break;
+            // 公开仓库正常不会有草稿，真遇到也不当历史版本展示
+            if (release.TryGetProperty("draft", out var draft) && draft.GetBoolean()) continue;
+            var tag = release.TryGetProperty("tag_name", out var tagEl) ? tagEl.GetString() ?? "" : "";
+            if (string.IsNullOrEmpty(tag)) continue;
+            var releaseUrl = release.TryGetProperty("html_url", out var htmlEl) ? htmlEl.GetString() ?? "" : "";
+            DateTimeOffset? publishedAt = null;
+            if (release.TryGetProperty("published_at", out var publishedEl)
+                && DateTimeOffset.TryParse(publishedEl.GetString(), out var published))
+                publishedAt = published;
+            var body = release.TryGetProperty("body", out var bodyEl) ? bodyEl.GetString() : null;
+            // 弹窗里是纯 TextBlock，去掉 Markdown 标记只留文字
+            list.Add(new KernelReleaseInfo(tag, ReadReleaseDownloadUrl(release), releaseUrl, publishedAt,
+                UpdateService.FormatPlainText(ExtractUpdateNotes(body, tag))));
+        }
+        return list;
     }
 
     // 截取 release 正文里"更新内容"到下一个二级标题之间的内容；
@@ -235,8 +276,6 @@ public class OpenSteamToolService : IOpenSteamToolService
     {
         ct.ThrowIfCancellationRequested();
         var steamPath = GetSteamPath() ?? throw new InvalidOperationException(L.Get("Svc_CantDetectSteamPath"));
-        // 覆盖前先记下用户选定的注入入口，装完照旧恢复，别把 version 模式用户悄悄拉回 dwmapi
-        var priorMode = GetInjectionMode();
 
         // 目标文件被 Steam 占用时覆盖必失败，先探后下，免得白下几个包才报错
         foreach (var dll in KernelBodyDlls.Concat(InjectionEntryDlls))
@@ -328,7 +367,7 @@ public class OpenSteamToolService : IOpenSteamToolService
                 var fileName = Path.GetFileName(entry.Name);
                 if (string.IsNullOrEmpty(fileName)) continue;
                 if (!InstallWhitelist.Contains(fileName)) continue;
-                if (fileName is "dwmapi.dll" or "version.dll") extractedEntry = true;
+                if (fileName.Equals(DefaultInjectionEntry, StringComparison.OrdinalIgnoreCase)) extractedEntry = true;
 
                 var targetPath = Path.Combine(steamPath, fileName);
                 try
@@ -366,17 +405,19 @@ public class OpenSteamToolService : IOpenSteamToolService
                 }
             }
 
-            // 装完归一注入入口：默认 dwmapi，用户原选 version 则保持 version，
-            // 避免升级后旧入口与新入口同时激活
-            var targetMode = priorMode == InjectionMode.Version ? InjectionMode.Version : InjectionMode.Dwmapi;
+            // 新版内核只用 dwmapi 入口：清掉旧版遗留的 version 入口与入口停用副本，
+            // 旧版选过 version 的现场（dwmapi 只剩 .disabled）则还原回激活态
             try
             {
-                SetInjectionMode(steamPath, targetMode);
+                NormalizeInjectionEntry(steamPath);
             }
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
             {
-                throw new InvalidOperationException(L.Get("Kernel_SwitchEntryFailed", ex.Message), ex);
+                throw new InvalidOperationException(L.Get("Kernel_EntryNormalizeFailed", ex.Message), ex);
             }
+
+            if (!extractedEntry && !File.Exists(Path.Combine(steamPath, DefaultInjectionEntry)))
+                throw new InvalidOperationException(L.Get("Kernel_ZipNoEntryDll"));
 
             status?.Report(L.Get("Kernel_Installed"));
         }
@@ -390,7 +431,7 @@ public class OpenSteamToolService : IOpenSteamToolService
     {
         var steamPath = GetSteamPath() ?? throw new InvalidOperationException(L.Get("Svc_CantDetectSteamPath"));
         var removed = 0;
-        // 内核本体与两个注入入口的所有形态（激活 / 停用 / 禁用内核）一并清掉
+        // 内核本体与注入入口（含旧版遗留的 version 入口）的所有形态（激活 / 停用 / 禁用内核）一并清掉
         foreach (var name in KernelBodyDlls.Concat(InjectionEntryDlls))
         {
             foreach (var suffix in new[] { "", EntryDisabledSuffix, KernelDisabledSuffix })
@@ -465,8 +506,8 @@ public class OpenSteamToolService : IOpenSteamToolService
         var steamPath = GetSteamPath() ?? throw new InvalidOperationException(L.Get("Svc_CantDetectSteamPath"));
         var done = 0;
         var skipped = new List<string>();
-        // 本体必禁；入口凡是激活态的一律禁掉——只处理一个时，另一个仍会被 Steam 加载，
-        // 表现为界面显示已禁用但内核照常生效。停用态的入口（.disabled）不存在原名文件，循环里自然会跳过
+        // 本体必禁；入口凡是激活态的一律禁掉（旧版遗留的 version 入口也要处理，漏掉它内核仍会被 Steam 加载），
+        // 否则会出现界面显示已禁用、内核却照常生效。停用态的入口（.disabled）不存在原名文件，循环里自然会跳过
         var targets = new List<string>(KernelBodyDlls);
         targets.AddRange(InjectionEntryDlls);
         foreach (var dll in targets)
@@ -497,15 +538,7 @@ public class OpenSteamToolService : IOpenSteamToolService
         return Task.FromResult(done);
     }
 
-    // 启用后该用哪个入口：两个入口都从 .off 还原回来时没有"原选择"可依，
-    // 统一回落到默认入口（dwmapi，反作弊友好）；默认入口文件缺失时才用 version，
-    // 避免归一后没有可用入口。用户仍可在界面上随时切换
-    private static InjectionMode ResolveInjectionModeAfterEnable(string steamPath) =>
-        File.Exists(Path.Combine(steamPath, DefaultInjectionEntry))
-            ? InjectionMode.Dwmapi
-            : InjectionMode.Version;
-
-    // 启用：把内核本体与注入入口的 .off 副本还原回原名，返回还原的文件数。
+    // 启用：把内核本体与 dwmapi 入口的 .off 副本还原回原名，返回还原的文件数。
     // 原名已存在的属残留副本（历史遗留或安装后未清），一并删掉让状态归位
     public Task<int> EnableKernelAsync()
     {
@@ -513,7 +546,8 @@ public class OpenSteamToolService : IOpenSteamToolService
         var done = 0;
         var cleaned = new List<string>();
         var staleKept = new List<string>();
-        foreach (var dll in KernelBodyDlls.Concat(InjectionEntryDlls))
+        // 新版内核只用 dwmapi 入口；遗留的 version .off 交给 NormalizeInjectionEntry 清掉，不再还原
+        foreach (var dll in KernelBodyDlls.Append(DefaultInjectionEntry))
         {
             var path = Path.Combine(steamPath, dll);
             var disabledPath = path + KernelDisabledSuffix;
@@ -551,18 +585,18 @@ public class OpenSteamToolService : IOpenSteamToolService
         if (staleKept.Count > 0)
             LogService.Warn(L.Get("LogCat_Kernel"), L.Get("Kernel_LogSkippedExists", string.Join(", ", staleKept)));
 
-        // 禁用时两个入口都会被加 .off，还原后就成了双入口同时激活的冲突态；
-        // 这里按当前注入方式归一到单入口，保证启用后回到可直接使用的状态
+        // 新版内核只用 dwmapi 入口：清掉旧版遗留的 version 入口与入口停用副本，
+        // 旧版选过 version 的现场（dwmapi 只剩 .disabled）则还原回激活态
         if (done > 0)
         {
             try
             {
-                SetInjectionMode(steamPath, ResolveInjectionModeAfterEnable(steamPath));
+                NormalizeInjectionEntry(steamPath);
             }
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
             {
-                // 归一失败不影响内核本体已启用，残留成冲突态时界面会给出入口冲突提示
-                LogService.Warn(L.Get("LogCat_Kernel"), L.Get("Kernel_LogEntryNormalizeFailed", ex.Message));
+                // 归一失败不影响内核本体已启用，缺入口时界面会给出提示
+                LogService.Warn(L.Get("LogCat_Kernel"), L.Get("Kernel_EntryNormalizeFailed", ex.Message));
             }
         }
 
@@ -570,85 +604,21 @@ public class OpenSteamToolService : IOpenSteamToolService
         return Task.FromResult(done);
     }
 
-    // ========== 注入入口切换 ==========
-
-    // 磁盘上两个入口 DLL 的激活组合；只反映文件现状，未安装/禁用的语义由调用方结合状态判断
-    public InjectionEntryState GetEntryState()
+    // 新版内核只用 dwmapi 入口：旧版的 version 入口（激活 / 停用 / 禁用形态）与入口停用副本
+    // 一并清掉；旧版选过 version 的现场 dwmapi 只剩 .disabled，先还原回激活态
+    private static void NormalizeInjectionEntry(string steamPath)
     {
-        var steamPath = GetSteamPath();
-        if (string.IsNullOrEmpty(steamPath)) return InjectionEntryState.None;
-        var dwmapi = File.Exists(Path.Combine(steamPath, "dwmapi.dll"));
-        var version = File.Exists(Path.Combine(steamPath, "version.dll"));
-        if (dwmapi && version) return InjectionEntryState.BothActive;
-        if (dwmapi) return InjectionEntryState.Dwmapi;
-        if (version) return InjectionEntryState.Version;
-        return InjectionEntryState.None;
-    }
+        var entryPath = Path.Combine(steamPath, DefaultInjectionEntry);
+        var entryDisabled = entryPath + EntryDisabledSuffix;
+        if (!File.Exists(entryPath) && File.Exists(entryDisabled))
+            File.Move(entryDisabled, entryPath);
 
-    // 当前生效的注入方式。两个入口同时激活时以 version 为准：它作为 steam.exe 的
-    // 静态导入先注入，dwmapi 之后即便被加载，再去加载本体也已是空操作、不产生效果。
-    public InjectionMode GetInjectionMode()
-    {
-        return GetEntryState() switch
+        foreach (var name in LegacyEntryFiles)
         {
-            InjectionEntryState.Dwmapi => InjectionMode.Dwmapi,
-            InjectionEntryState.Version => InjectionMode.Version,
-            InjectionEntryState.BothActive => InjectionMode.Version,
-            _ => InjectionMode.None
-        };
-    }
-
-    // 切换注入入口：只有内核处于启用态（入口文件可改名）时才允许，
-    // 否则 .off 下的入口无法安全归一
-    public Task SwitchInjectionModeAsync(InjectionMode mode)
-    {
-        var steamPath = GetSteamPath() ?? throw new InvalidOperationException(L.Get("Svc_CantDetectSteamPath"));
-        if (mode is not (InjectionMode.Dwmapi or InjectionMode.Version))
-            throw new InvalidOperationException(L.Get("Kernel_SwitchEntryInvalid"));
-        if (HasDisabledKernel)
-            throw new InvalidOperationException(L.Get("Kernel_SwitchEntryNeedEnabled"));
-        try
-        {
-            SetInjectionMode(steamPath, mode);
-        }
-        catch (Exception ex) when (ex is UnauthorizedAccessException || ex is IOException)
-        {
-            throw new InvalidOperationException(L.Get("Kernel_SwitchEntryFailed", ex.Message), ex);
-        }
-        LogService.Info(L.Get("LogCat_Kernel"), L.Get("Kernel_LogEntrySwitched", mode == InjectionMode.Version ? "version.dll" : "dwmapi.dll"));
-        return Task.CompletedTask;
-    }
-
-    // 幂等归一：目标入口置为激活（清理冗余 .disabled 副本），另一入口置为停用
-    private static void SetInjectionMode(string steamPath, InjectionMode mode)
-    {
-        var activeName = mode == InjectionMode.Version ? "version.dll" : DefaultInjectionEntry;
-        var otherName = activeName == "version.dll" ? "dwmapi.dll" : "version.dll";
-
-        var activePath = Path.Combine(steamPath, activeName);
-        var activeDisabled = activePath + EntryDisabledSuffix;
-        if (!File.Exists(activePath))
-        {
-            if (File.Exists(activeDisabled))
-                File.Move(activeDisabled, activePath);
-            else
-                throw new IOException(L.Get("Kernel_EntryFileMissing", activeName));
-        }
-        else if (File.Exists(activeDisabled))
-        {
-            File.Delete(activeDisabled);
-        }
-
-        var otherPath = Path.Combine(steamPath, otherName);
-        var otherDisabled = otherPath + EntryDisabledSuffix;
-        if (File.Exists(otherPath))
-        {
-            // 停用副本已存在时以它为准，把重复的激活文件删掉即可，不覆盖副本内容；
-            // 没有副本就把它改名过去，保留一份供日后切换
-            if (File.Exists(otherDisabled))
-                File.Delete(otherPath);
-            else
-                File.Move(otherPath, otherDisabled);
+            var path = Path.Combine(steamPath, name);
+            if (!File.Exists(path)) continue;
+            File.Delete(path);
+            LogService.Info(L.Get("LogCat_Kernel"), L.Get("Kernel_LogLegacyEntryRemoved", name));
         }
     }
 

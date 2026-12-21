@@ -3,7 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:l="clr-namespace:SteamLuaManager.Markup"
         xmlns:ui="http://schemas.inkore.net/lib/ui/wpf/modern"
-        Title="{l:Loc Ost_WindowTitle}" Width="780" Height="780" MinWidth="640" MinHeight="560"
+        Title="{l:Loc Ost_WindowTitle}" Width="780" Height="500" MinWidth="640" MinHeight="460"
         WindowStartupLocation="CenterOwner"
         TextOptions.TextFormattingMode="Display"
         TextOptions.TextRenderingMode="Grayscale"
@@ -89,9 +89,18 @@
                             <StackPanel>
                                 <TextBlock Text="{l:Loc Ost_StatusVersion}" FontSize="12.5"
                                            Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
-                                <TextBlock x:Name="KernelVersionText" FontSize="14.5" FontWeight="SemiBold" Margin="0,6,0,0"
-                                           TextTrimming="CharacterEllipsis"
-                                           Foreground="{DynamicResource TextFillColorPrimaryBrush}"/>
+                                <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
+                                    <TextBlock x:Name="KernelVersionText" FontSize="14.5" FontWeight="SemiBold"
+                                               VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
+                                               Foreground="{DynamicResource TextFillColorPrimaryBrush}"/>
+                                    <!-- 历史版本入口：点击看 GitHub 上最新的若干条发布 -->
+                                    <Button x:Name="KernelHistoryButton" Margin="6,0,0,0" Padding="6,3"
+                                            VerticalAlignment="Center" Click="KernelHistoryButton_Click"
+                                            Background="Transparent" BorderThickness="0"
+                                            ToolTip="{l:Loc Ost_HistoryTitle}">
+                                        <ui:FontIcon Glyph="&#xE81C;" FontSize="15"/>
+                                    </Button>
+                                </StackPanel>
                                 <!-- 胶囊另起一行：这一栏横向放不下"版本号+胶囊"，竖排既不被裁切也不挤压版本号 -->
                                 <Border x:Name="KernelUpdateBadge" Visibility="Collapsed" Margin="0,4,0,0"
                                         Padding="7,1" CornerRadius="9" HorizontalAlignment="Left"
@@ -109,9 +118,9 @@
                             <ui:FontIcon Glyph="&#xE77B;" FontSize="20" VerticalAlignment="Top" Margin="0,3,12,0"
                                          Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
                             <StackPanel>
-                                <TextBlock Text="{l:Loc Ost_StatusInject}" FontSize="12.5"
+                                <TextBlock Text="{l:Loc Ost_StatusBuildId}" FontSize="12.5"
                                            Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
-                                <TextBlock x:Name="InjectModeText" FontSize="14.5" FontWeight="SemiBold" Margin="0,6,0,0"
+                                <TextBlock x:Name="SteamBuildIdText" FontSize="14.5" FontWeight="SemiBold" Margin="0,6,0,0"
                                            TextTrimming="CharacterEllipsis"
                                            Foreground="{DynamicResource TextFillColorPrimaryBrush}"/>
                             </StackPanel>
@@ -130,136 +139,29 @@
                                 <TextBlock Text="{l:Loc Ost_StatusSteamPath}" FontSize="12.5"
                                            Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
                                 <TextBlock x:Name="SteamPathText" FontSize="14.5" FontWeight="SemiBold" Margin="0,6,0,0"
-                                           TextWrapping="Wrap"
-                                           ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"
-                                           Foreground="{DynamicResource TextFillColorPrimaryBrush}"/>
+                                           TextWrapping="Wrap" Cursor="Hand"
+                                           MouseLeftButtonUp="SteamPathText_Click"
+                                           TextDecorations="Underline"
+                                           ToolTip="{l:Loc Ost_OpenSteamFolder}"
+                                           Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}"/>
                             </StackPanel>
                         </Grid>
                     </Grid>
                 </Border>
 
-                <!-- 注入方式切换 -->
-                <Border CornerRadius="10" BorderThickness="1" Margin="0,14,0,0" Padding="18,16"
-                        Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
-                        BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}">
-                    <StackPanel>
-                        <StackPanel Orientation="Horizontal">
-                            <ui:FontIcon Glyph="&#xE945;" FontSize="18" Margin="0,0,10,0" VerticalAlignment="Center"
-                                         Foreground="{DynamicResource TextFillColorPrimaryBrush}"/>
-                            <TextBlock Text="{l:Loc Ost_InjectTitle}" FontSize="18" FontWeight="SemiBold"
-                                       Foreground="{DynamicResource TextFillColorPrimaryBrush}"/>
-                        </StackPanel>
-                        <TextBlock Text="{l:Loc Ost_InjectDesc}" FontSize="12.5" Margin="0,6,0,14"
-                                   TextWrapping="Wrap" Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
-
-                        <!-- 入口配置异常横幅：缺入口 / 双入口冲突各一句引导，正常态隐藏。
-                             用 Grid 而非横向 StackPanel，文本列才能拿到受限宽度正常换行，不被裁切 -->
-                        <Border x:Name="InjectWarningBar" Visibility="Collapsed" CornerRadius="8" Padding="12,10" Margin="0,0,0,14"
-                                Background="#1FE8C300" BorderBrush="#66E8C300" BorderThickness="1">
-                            <Grid>
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="Auto"/>
-                                    <ColumnDefinition Width="*"/>
-                                </Grid.ColumnDefinitions>
-                                <ui:FontIcon Grid.Column="0" Glyph="&#xE7BA;" FontSize="16" Margin="0,1,10,0"
-                                             VerticalAlignment="Top" Foreground="#FFE8C300"/>
-                                <TextBlock Grid.Column="1" x:Name="InjectWarningText" TextWrapping="Wrap" FontSize="12.5"
-                                           Foreground="{DynamicResource TextFillColorPrimaryBrush}"/>
-                            </Grid>
-                        </Border>
-
-                        <Grid>
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="12"/>
-                                <ColumnDefinition Width="*"/>
-                            </Grid.ColumnDefinitions>
-
-                            <!-- dwmapi（推荐） -->
-                            <Border x:Name="DwmapiCard" Grid.Column="0" CornerRadius="8" Padding="14,12"
-                                    Cursor="Hand" MouseLeftButtonUp="DwmapiCard_Click" BorderThickness="1.5"
-                                    BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
-                                    Background="{DynamicResource CardBackgroundFillColorDefaultBrush}">
-                                <Grid>
-                                    <Grid.RowDefinitions>
-                                        <RowDefinition Height="Auto"/>
-                                        <RowDefinition Height="Auto"/>
-                                    </Grid.RowDefinitions>
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="Auto"/>
-                                        <ColumnDefinition Width="*"/>
-                                        <ColumnDefinition Width="Auto"/>
-                                    </Grid.ColumnDefinitions>
-                                    <Border Grid.Row="0" Grid.Column="0" Width="40" Height="40" CornerRadius="8" Margin="0,0,12,0"
-                                            VerticalAlignment="Center" Background="{DynamicResource ControlFillColorDefaultBrush}">
-                                        <ui:FontIcon Glyph="&#xE7C4;" FontSize="18" Foreground="{DynamicResource TextFillColorPrimaryBrush}"
-                                                     HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                                    </Border>
-                                    <StackPanel Grid.Row="0" Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-                                        <TextBlock Text="{l:Loc Ost_InjectDwmapiName}" FontSize="15" FontWeight="SemiBold"
-                                                   VerticalAlignment="Center"
-                                                   Foreground="{DynamicResource TextFillColorPrimaryBrush}"/>
-                                        <Border x:Name="DwmapiBadge" Margin="8,0,0,0" Padding="7,2" CornerRadius="9"
-                                                VerticalAlignment="Center" Visibility="Collapsed"
-                                                Background="{DynamicResource AccentFillColorDefaultBrush}">
-                                            <TextBlock Text="{l:Loc Ost_InjectCurrent}" FontSize="10.5" Foreground="White"/>
-                                        </Border>
-                                    </StackPanel>
-                                    <Border x:Name="DwmapiCheck" Grid.Row="0" Grid.Column="2" Width="20" Height="20" CornerRadius="10"
-                                            Margin="10,0,0,0" VerticalAlignment="Center" Visibility="Collapsed"
-                                            Background="{DynamicResource AccentFillColorDefaultBrush}">
-                                        <ui:FontIcon Glyph="&#xE73E;" FontSize="12" Foreground="White"
-                                                     HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                                    </Border>
-                                    <TextBlock Grid.Row="1" Grid.Column="0" Grid.ColumnSpan="3"
-                                               Text="{l:Loc Ost_InjectDwmapiDesc}" FontSize="12" Margin="0,8,0,0"
-                                               TextWrapping="Wrap" Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
-                                </Grid>
-                            </Border>
-
-                            <!-- version（首载隔离） -->
-                            <Border x:Name="VersionCard" Grid.Column="2" CornerRadius="8" Padding="14,12"
-                                    Cursor="Hand" MouseLeftButtonUp="VersionCard_Click" BorderThickness="1.5"
-                                    BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
-                                    Background="{DynamicResource CardBackgroundFillColorDefaultBrush}">
-                                <Grid>
-                                    <Grid.RowDefinitions>
-                                        <RowDefinition Height="Auto"/>
-                                        <RowDefinition Height="Auto"/>
-                                    </Grid.RowDefinitions>
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="Auto"/>
-                                        <ColumnDefinition Width="*"/>
-                                        <ColumnDefinition Width="Auto"/>
-                                    </Grid.ColumnDefinitions>
-                                    <Border Grid.Row="0" Grid.Column="0" Width="40" Height="40" CornerRadius="8" Margin="0,0,12,0"
-                                            VerticalAlignment="Center" Background="{DynamicResource ControlFillColorDefaultBrush}">
-                                        <ui:FontIcon Glyph="&#xE8A5;" FontSize="18" Foreground="{DynamicResource TextFillColorPrimaryBrush}"
-                                                     HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                                    </Border>
-                                    <StackPanel Grid.Row="0" Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-                                        <TextBlock Text="{l:Loc Ost_InjectVersionName}" FontSize="15" FontWeight="SemiBold"
-                                                   VerticalAlignment="Center"
-                                                   Foreground="{DynamicResource TextFillColorPrimaryBrush}"/>
-                                        <Border x:Name="VersionBadge" Margin="8,0,0,0" Padding="7,2" CornerRadius="9"
-                                                VerticalAlignment="Center" Visibility="Collapsed"
-                                                Background="{DynamicResource AccentFillColorDefaultBrush}">
-                                            <TextBlock Text="{l:Loc Ost_InjectCurrent}" FontSize="10.5" Foreground="White"/>
-                                        </Border>
-                                    </StackPanel>
-                                    <Border x:Name="VersionCheck" Grid.Row="0" Grid.Column="2" Width="20" Height="20" CornerRadius="10"
-                                            Margin="10,0,0,0" VerticalAlignment="Center" Visibility="Collapsed"
-                                            Background="{DynamicResource AccentFillColorDefaultBrush}">
-                                        <ui:FontIcon Glyph="&#xE73E;" FontSize="12" Foreground="White"
-                                                     HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                                    </Border>
-                                    <TextBlock Grid.Row="1" Grid.Column="0" Grid.ColumnSpan="3"
-                                               Text="{l:Loc Ost_InjectVersionDesc}" FontSize="12" Margin="0,8,0,0"
-                                               TextWrapping="Wrap" Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
-                                </Grid>
-                            </Border>
-                        </Grid>
-                    </StackPanel>
+                <!-- 缺注入入口提示：内核已安装但缺少 dwmapi.dll 入口，内核不会生效 -->
+                <Border x:Name="EntryWarningBar" Visibility="Collapsed" CornerRadius="8" Padding="12,10" Margin="0,14,0,0"
+                        Background="#1FE8C300" BorderBrush="#66E8C300" BorderThickness="1">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <ui:FontIcon Grid.Column="0" Glyph="&#xE7BA;" FontSize="16" Margin="0,1,10,0"
+                                     VerticalAlignment="Top" Foreground="#FFE8C300"/>
+                        <TextBlock Grid.Column="1" x:Name="EntryWarningText" TextWrapping="Wrap" FontSize="12.5"
+                                   Foreground="{DynamicResource TextFillColorPrimaryBrush}"/>
+                    </Grid>
                 </Border>
 
                 <!-- 内核管理 -->
@@ -359,7 +261,7 @@
                                     <StackPanel Grid.Column="1" VerticalAlignment="Center">
                                         <TextBlock x:Name="ToggleTitleText" FontSize="15" FontWeight="SemiBold"
                                                    Foreground="{DynamicResource TextFillColorPrimaryBrush}"/>
-                                        <TextBlock Text="{l:Loc Ost_ActionDisableDesc}" FontSize="12" Margin="0,4,0,0"
+                                        <TextBlock x:Name="ToggleDescText" FontSize="12" Margin="0,4,0,0"
                                                    TextWrapping="Wrap" Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
                                     </StackPanel>
                                     <ui:FontIcon Grid.Column="2" Glyph="&#xE76C;" FontSize="14" Margin="8,0,0,0"

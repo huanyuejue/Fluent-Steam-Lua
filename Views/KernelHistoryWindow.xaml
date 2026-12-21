@@ -1,0 +1,81 @@
+﻿<Window x:Class="SteamLuaManager.Views.KernelHistoryWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:l="clr-namespace:SteamLuaManager.Markup"
+        xmlns:ui="http://schemas.inkore.net/lib/ui/wpf/modern"
+        xmlns:controls="clr-namespace:SteamLuaManager.Controls"
+        Width="500" SizeToContent="Height"
+        ResizeMode="NoResize" ShowInTaskbar="False"
+        WindowStartupLocation="CenterOwner"
+        TextOptions.TextFormattingMode="Display"
+        TextOptions.TextRenderingMode="Grayscale"
+        UseLayoutRounding="True"
+        SnapsToDevicePixels="True">
+    <Grid>
+        <Grid Margin="24,20,24,18">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+            </Grid.RowDefinitions>
+
+            <!-- 顶部标题区：无标题栏窗口靠这里按住拖动 -->
+            <Grid Grid.Row="0" Background="Transparent" MouseLeftButtonDown="DragArea_MouseLeftButtonDown">
+                <TextBlock x:Name="TitleText" FontSize="24" FontWeight="SemiBold"
+                           Foreground="{DynamicResource TextFillColorPrimaryBrush}"/>
+            </Grid>
+
+            <TextBlock x:Name="HintText" Grid.Row="1" FontSize="12" Margin="0,8,0,12"
+                       TextWrapping="Wrap" Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+
+            <Border Grid.Row="2" CornerRadius="8" Padding="16,6,16,6"
+                    Background="{DynamicResource LayerFillColorDefaultBrush}"
+                    BorderBrush="{DynamicResource SurfaceStrokeColorDefaultBrush}"
+                    BorderThickness="1">
+                <controls:SmoothScrollViewer MaxHeight="430" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                    <!-- 右侧留出滚动条的走廊，正文/日期提前换行不被覆盖式滚动条压住 -->
+                    <StackPanel x:Name="VersionsPanel" Margin="0,0,20,0"/>
+                </controls:SmoothScrollViewer>
+            </Border>
+
+            <Grid Grid.Row="3" Margin="0,16,0,0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <Button x:Name="CloseButton" Grid.Column="1" IsCancel="True" Click="CloseButton_Click"/>
+            </Grid>
+        </Grid>
+
+        <!-- 安装遮罩层：卸载当前内核、下载并安装所选版本期间盖住窗口 -->
+        <Grid x:Name="OverlayGrid" Visibility="Collapsed" Background="#80000000" IsHitTestVisible="True">
+            <Border HorizontalAlignment="Center" VerticalAlignment="Center"
+                    Width="400" MinHeight="130" CornerRadius="12"
+                    Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                    BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1">
+                <StackPanel Margin="24,20">
+                    <TextBlock x:Name="OverlayStatus" FontSize="14" TextAlignment="Center"
+                               Foreground="{DynamicResource TextFillColorPrimaryBrush}"
+                               TextWrapping="Wrap"/>
+                    <Grid Margin="0,12,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <ProgressBar x:Name="OverlayProgressBar" Minimum="0" Maximum="100" Value="0"
+                                     Height="6" Visibility="Collapsed"/>
+                        <TextBlock x:Name="OverlayPercent" Grid.Column="1" FontSize="12"
+                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                   Margin="10,0,0,0" Visibility="Collapsed" Text="0%"/>
+                    </Grid>
+                    <ui:ProgressRing x:Name="OverlayRing" IsActive="True" Width="28" Height="28"
+                                     Margin="0,12,0,0" HorizontalAlignment="Left"/>
+                    <Button x:Name="OverlayCancelButton" Content="{l:Loc Common_Cancel}" Margin="0,14,0,0"
+                            Padding="12,6" FontSize="13" HorizontalAlignment="Center"
+                            Click="OverlayCancelButton_Click"/>
+                </StackPanel>
+            </Border>
+        </Grid>
+    </Grid>
+</Window>

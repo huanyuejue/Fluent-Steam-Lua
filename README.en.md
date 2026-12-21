@@ -86,7 +86,6 @@
 #### Kernel
 - A personally maintained fork of OpenSteamTool
 - Quick install / update / uninstall / disable / enable of the OpenSteamTool kernel
-- Switch between the dwmapi and version injection modes
 - Fetch opensteamtool.toml with one click
 - Purify the environment: restore Steam to its initial clean state (games and saves are kept)
 - Customizable scan location for Lua manifest files

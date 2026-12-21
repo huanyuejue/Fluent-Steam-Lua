@@ -87,7 +87,6 @@
 #### 内核
 - 个人维护的 OpenSteamTool 分支（fork）
 - 支持快捷安装 / 更新 / 卸载 / 禁用 / 启用 OpenSteamTool 内核
-- 支持切换 dwmapi / version 两种注入方式
 - 支持一键获取 opensteamtool.toml 配置文件
 - 支持净化环境：一键把 Steam 恢复到初始纯净状态（保留游戏与存档）
 - 支持自定义 Lua 清单文件的扫描存放位置

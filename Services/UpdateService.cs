@@ -99,7 +99,7 @@ public class UpdateService : IUpdateService
     }
 
     // 去除 Markdown 标记，仅保留文字；列表项 "- / *" 转为 "•"
-    private static string FormatPlainText(string text)
+    internal static string FormatPlainText(string text)
     {
         var lines = text.Replace("\r\n", "\n").Split('\n');
         var sb = new StringBuilder();
