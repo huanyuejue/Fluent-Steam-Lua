@@ -1103,11 +1103,10 @@ public partial class SettingsViewModel : ObservableObject, IDisposable
 
     // 探针使用公开游戏的真实 manifest，使各上游走与内核一致的业务路径；
     // 非法参数会导致部分上游返回业务错误而另一部分直接 502，将存活源误判为不可用；
-    // 列表顺序与内核 kProviders 表一致，即 failover 顺位（SDM 需 depotId+gid 双参数）
+    // 列表顺序与内核 kProviders 表一致，即 failover 顺位
     public List<ManifestSourceOption> ManifestSourceOptions { get; } =
     [
         new("20770407", "20770407", "https://20770407.xyz/manifest/481/3183503801510301321"),
-        new("SDM", "SDM", "https://steamapi.993499094.xyz/manifest/481/3183503801510301321"),
         new("manifestdex", "manifestdex", "https://manifest.manifestdex.com/3183503801510301321", "ManifestDeX/1.0"),
         new("wudrm", "wudrm", "http://gmrc.wudrm.com/manifest/3183503801510301321"),
         new("steamrun", "steamrun", "https://manifest.steam.run/api/manifest/3183503801510301321"),
@@ -1162,7 +1161,18 @@ public partial class SettingsViewModel : ObservableObject, IDisposable
     private void RefreshManifestSource()
     {
         _syncingManifestSource = true;
-        try { SelectedManifestSource = _steamPathService.GetManifestSource(); }
+        try
+        {
+            var source = _steamPathService.GetManifestSource();
+            // 旧配置里残留的 SDM 值回落到默认源并写回 toml，
+            // 避免下拉框匹配不到选项、内核继续等一个不可用的源
+            if (string.Equals(source, "SDM", StringComparison.OrdinalIgnoreCase))
+            {
+                source = ManifestSourceOptions[0].Id;
+                _steamPathService.SetManifestSource(source);
+            }
+            SelectedManifestSource = source;
+        }
         finally { _syncingManifestSource = false; }
     }
 

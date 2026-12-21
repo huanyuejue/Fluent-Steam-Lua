@@ -6,18 +6,17 @@ using System.IO;
 
 namespace SteamLuaManager.Services;
 
-// Code 直下：按固定顺序向 5 个上游取 manifest_request_code，
+// Code 直下：按固定顺序向 4 个上游取 manifest_request_code，
 // 再从官方 Steam CDN 下载 manifest 文件。失败/超时才试下一个源，挂掉的源冷却 60s。
 public sealed class CodeCdnManifestFetcher : IManifestFetcher
 {
     private sealed record CodeSource(string Name, string UrlTemplate, bool UseManifestDexUa, bool IsSteamRunJson);
 
-    // 顺序即顺位：20770407 → SDM → manifestdex → wudrm → steamrun（opensteamtool 不用）
+    // 顺序即顺位：20770407 → manifestdex → wudrm → steamrun（opensteamtool 不用）
     // 模板统一用 {0}=depot、{1}=gid，多余参数会被 Format 忽略
     private static readonly CodeSource[] Sources =
     [
         new("20770407", "https://20770407.xyz/manifest/{0}/{1}", false, false),
-        new("SDM", "https://steamapi.993499094.xyz/manifest/{0}/{1}", false, false),
         new("manifestdex", "https://manifest.manifestdex.com/{0}", true, false),
         new("wudrm", "http://gmrc.wudrm.com/manifest/{0}", false, false),
         new("steamrun", "https://manifest.steam.run/api/manifest/{0}", false, true),
