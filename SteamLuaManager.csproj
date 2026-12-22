@@ -15,7 +15,7 @@
     <ApplicationIcon>Assets\app.ico</ApplicationIcon>
     <Title>Fluent Steam Lua</Title>
     <Product>Fluent Steam Lua</Product>
-    <Version>1.5.7.1</Version>
+    <Version>1.5.8</Version>
   </PropertyGroup>
 
   <ItemGroup>
