@@ -1,0 +1,166 @@
+<Window x:Class="SteamLuaManager.Views.Steam760ManagerWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:l="clr-namespace:SteamLuaManager.Markup"
+        xmlns:ui="http://schemas.inkore.net/lib/ui/wpf/modern"
+        Title="{l:Loc Cloud_Steam760_WindowTitle}"
+        Width="920" Height="720" MinWidth="720" MinHeight="480"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False"
+        TextOptions.TextFormattingMode="Display" UseLayoutRounding="True">
+    <Window.Resources>
+        <Style x:Key="FileRowStyle" TargetType="Border">
+            <Setter Property="CornerRadius" Value="8"/>
+            <Setter Property="Padding" Value="6,8"/>
+            <Setter Property="Margin" Value="0,0,0,2"/>
+            <Setter Property="Background" Value="Transparent"/>
+            <Style.Triggers>
+                <Trigger Property="IsMouseOver" Value="True">
+                    <Setter Property="Background" Value="{DynamicResource SubtleFillColorSecondaryBrush}"/>
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+    </Window.Resources>
+    <Grid Margin="24">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <StackPanel Grid.Row="0" Background="Transparent" MouseLeftButtonDown="DragArea_MouseLeftButtonDown">
+            <TextBlock Text="{l:Loc Cloud_Steam760_WindowTitle}" FontSize="24" FontWeight="SemiBold"
+                       Foreground="{DynamicResource TextFillColorPrimaryBrush}"/>
+            <TextBlock Text="{l:Loc Cloud_Steam760_WindowHint}" FontSize="12" Margin="0,8,0,0"
+                       TextWrapping="Wrap" Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+        </StackPanel>
+
+        <!-- 和云存档页同款的游戏卡片：封面、名字、AppID 与存档时间。 -->
+        <Border Grid.Row="1" CornerRadius="10" Padding="12" Margin="0,14,0,16"
+                BorderBrush="{DynamicResource SurfaceStrokeColorDefaultBrush}" BorderThickness="1">
+            <Border.Background>
+                <SolidColorBrush Color="{DynamicResource CardBackgroundFillColorDefault}" Opacity="0.45"/>
+            </Border.Background>
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="*"/>
+                </Grid.ColumnDefinitions>
+                <Border Grid.Column="0" Width="160" Height="74"
+                        Background="{DynamicResource CardBackgroundFillColorDefaultBrush}">
+                    <Border.Clip>
+                        <RectangleGeometry Rect="0,0,160,74" RadiusX="8" RadiusY="8"/>
+                    </Border.Clip>
+                    <Image Source="{Binding CoverImagePath}" Stretch="UniformToFill"
+                           RenderOptions.BitmapScalingMode="HighQuality"/>
+                </Border>
+                <StackPanel Grid.Column="1" Margin="16,0,0,0" VerticalAlignment="Center">
+                    <TextBlock Text="{Binding GameName}" FontSize="20" FontWeight="SemiBold"
+                               TextTrimming="CharacterEllipsis" ToolTip="{Binding GameName}"
+                               Foreground="{DynamicResource TextFillColorPrimaryBrush}"/>
+                    <TextBlock Text="{Binding SaveSubtitle}" FontSize="12" Margin="0,6,0,0"
+                               Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+                </StackPanel>
+            </Grid>
+        </Border>
+
+        <Grid Grid.Row="2" Margin="0,0,0,8">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                <TextBlock Text="{l:Loc Cloud_Steam760_FilesTitle}" FontSize="15" FontWeight="SemiBold"
+                           Foreground="{DynamicResource TextFillColorPrimaryBrush}"/>
+                <TextBlock x:Name="FileSummaryText" FontSize="12" Margin="10,1,0,0" VerticalAlignment="Center"
+                           Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+            </StackPanel>
+            <StackPanel Grid.Column="1" Orientation="Horizontal">
+                <Button x:Name="RefreshButton" Content="{l:Loc Cloud_Refresh}" Padding="14,5" Margin="0,0,8,0"
+                        Click="Refresh_Click"/>
+                <Button x:Name="DeleteAllButton" Content="{l:Loc Cloud_Steam760_DeleteGame}" Padding="14,5"
+                        Foreground="#E74856" IsEnabled="False" Click="DeleteGame_Click"/>
+            </StackPanel>
+        </Grid>
+
+        <Border Grid.Row="3" CornerRadius="10" Padding="8,5,8,8"
+                BorderBrush="{DynamicResource SurfaceStrokeColorDefaultBrush}" BorderThickness="1">
+            <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="0,0,6,0">
+                <StackPanel>
+                    <Grid Margin="6,4,10,8">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="36"/>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="84"/>
+                            <ColumnDefinition Width="142"/>
+                            <ColumnDefinition Width="76"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Grid.Column="1" Margin="8,0,12,0" Text="{l:Loc Cloud_Steam760_ColName}"
+                                   FontSize="11" Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+                        <TextBlock Grid.Column="2" Text="{l:Loc Cloud_Steam760_ColSize}" HorizontalAlignment="Right"
+                                   FontSize="11" Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+                        <TextBlock Grid.Column="3" Margin="12,0,0,0" Text="{l:Loc Cloud_Steam760_ColModified}"
+                                   FontSize="11" Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+                    </Grid>
+                    <Border Height="1" Margin="6,0,10,4" Background="{DynamicResource SurfaceStrokeColorDefaultBrush}"/>
+                    <ItemsControl x:Name="FilesList">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Border Style="{StaticResource FileRowStyle}">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="36"/>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="84"/>
+                                            <ColumnDefinition Width="142"/>
+                                            <ColumnDefinition Width="76"/>
+                                        </Grid.ColumnDefinitions>
+                                        <Border Grid.Column="0" Width="28" Height="28" CornerRadius="7"
+                                                VerticalAlignment="Center" HorizontalAlignment="Left"
+                                                Background="{DynamicResource CardBackgroundFillColorDefaultBrush}">
+                                            <ui:FontIcon Glyph="&#xE8A5;" FontSize="13" HorizontalAlignment="Center"
+                                                         VerticalAlignment="Center"
+                                                         Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+                                        </Border>
+                                        <StackPanel Grid.Column="1" Margin="8,0,12,0" VerticalAlignment="Center">
+                                            <TextBlock Text="{Binding DisplayName}" FontSize="13" FontWeight="SemiBold"
+                                                       TextTrimming="CharacterEllipsis" ToolTip="{Binding Path}"
+                                                       Foreground="{DynamicResource TextFillColorPrimaryBrush}"/>
+                                            <TextBlock Text="{Binding DirectoryText}" FontSize="11" Margin="0,2,0,0"
+                                                       TextTrimming="CharacterEllipsis"
+                                                       Visibility="{Binding DirectoryVisibility}"
+                                                       Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+                                        </StackPanel>
+                                        <TextBlock Grid.Column="2" Text="{Binding SizeText}" FontSize="12"
+                                                   HorizontalAlignment="Right" VerticalAlignment="Center"
+                                                   Foreground="{DynamicResource TextFillColorPrimaryBrush}"/>
+                                        <TextBlock Grid.Column="3" Text="{Binding ModifiedText}" FontSize="12"
+                                                   Margin="12,0,0,0" VerticalAlignment="Center"
+                                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+                                        <Button Grid.Column="4" Content="{l:Loc Cloud_Steam760_DeleteFile}"
+                                                Padding="10,4" HorizontalAlignment="Right" Foreground="#E74856"
+                                                Click="DeleteFile_Click"/>
+                                    </Grid>
+                                </Border>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                    <TextBlock x:Name="EmptyText" Text="{l:Loc Cloud_Steam760_NoFiles}" FontSize="13"
+                               HorizontalAlignment="Center" Margin="0,28,0,28"
+                               Foreground="{DynamicResource TextFillColorSecondaryBrush}" Visibility="Collapsed"/>
+                </StackPanel>
+            </ScrollViewer>
+        </Border>
+
+        <Grid Grid.Row="4" Margin="0,10,0,0">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+            <TextBlock x:Name="StatusText" Grid.Column="0" FontSize="12" VerticalAlignment="Center"
+                       TextWrapping="Wrap" Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+            <Button Grid.Column="1" Content="{l:Loc App_Close}" Padding="20,6" Click="Close_Click"/>
+        </Grid>
+    </Grid>
+</Window>

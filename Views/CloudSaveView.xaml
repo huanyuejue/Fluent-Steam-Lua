@@ -172,6 +172,9 @@
                 <TextBlock Text="{l:Loc Cloud_Desc1}"
                            FontSize="12" TextWrapping="Wrap"
                            Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+                <TextBlock Text="{l:Loc Cloud_DescSteam760}"
+                           FontSize="12" TextWrapping="Wrap"
+                           Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
                 <TextBlock Text="{l:Loc Cloud_Desc2}"
                            FontSize="12" TextWrapping="Wrap"
                            Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
@@ -205,10 +208,41 @@
                                      OnContent="{l:Loc Common_On}" OffContent="{l:Loc Common_Off}" VerticalAlignment="Center"/>
                 </StackPanel>
             </ui:SettingsCard>
-            <TextBlock Text="{Binding ProviderStatusLine}" FontSize="12" Margin="0,0,0,8"
+            <TextBlock Text="{Binding ProviderStatusLine}" FontSize="12" Margin="0,0,0,4"
                        TextWrapping="Wrap"
                        Foreground="{DynamicResource TextFillColorSecondaryBrush}"
                        Visibility="{Binding ProviderStatusLine, Converter={StaticResource StringNotEmptyToVisibilityConverter}}"/>
+            <TextBlock Text="{Binding RemoteRootLine}" FontSize="12" Margin="0,0,0,8"
+                       TextWrapping="Wrap"
+                       Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                       Visibility="{Binding RemoteRootLine, Converter={StaticResource StringNotEmptyToVisibilityConverter}}"/>
+
+            <!-- Steam 760 是共享的 AppID 760 云存储；显示的是整块 760 配额，不只是本工具的文件 -->
+            <Border Margin="0,0,0,8" Padding="12,8" CornerRadius="8"
+                    BorderBrush="{DynamicResource SurfaceStrokeColorDefaultBrush}" BorderThickness="1"
+                    Visibility="{Binding SelectedProvider, Converter={StaticResource EqualityToVisibilityConverter}, ConverterParameter=steam760}">
+                <Border.Background>
+                    <SolidColorBrush Color="{DynamicResource CardBackgroundFillColorDefault}" Opacity="0.45"/>
+                </Border.Background>
+                <StackPanel>
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Grid.Column="0" Text="{l:Loc Cloud_Steam760_QuotaTitle}" FontSize="12" FontWeight="SemiBold"
+                                   VerticalAlignment="Center" Foreground="{DynamicResource TextFillColorPrimaryBrush}"/>
+                        <TextBlock Grid.Column="1" Text="{Binding Steam760QuotaText}" FontSize="12" Margin="12,0,0,0"
+                                   HorizontalAlignment="Right" VerticalAlignment="Center"
+                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+                    </Grid>
+                    <ProgressBar Margin="0,8,0,0" Height="4" Minimum="0" Maximum="1"
+                                 Value="{Binding Steam760QuotaFraction}"
+                                 Visibility="{Binding HasSteam760Quota, Converter={StaticResource BoolToVisibilityConverter}}"/>
+                    <TextBlock Text="{l:Loc Cloud_Steam760_QuotaNote}" FontSize="11" Margin="0,6,0,0"
+                               Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+                </StackPanel>
+            </Border>
 
             <!-- 已部署 DLL 落后于软件包内版本：右侧按钮单独触发覆盖部署，不打开开关 -->
             <Border Margin="0,0,0,8" Padding="12,8" CornerRadius="6"

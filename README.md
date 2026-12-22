@@ -101,7 +101,8 @@
 #### 云存档重定向
 - 基于 [CloudRedirect](https://github.com/huanyuejue/CloudRedirect) 实现
 - 将 Lua 入库的游戏的 Steam 云存档重定向到自选的存储位置，修复云存档报错问题
-- 支持本地目录、Google Drive、OneDrive、Cloudflare R2、S3 兼容存储、WebDAV 六种存储方式，可在界面随时切换
+- 支持本地目录、Steam 760 云端、Google Drive、OneDrive、Cloudflare R2、S3 兼容存储、WebDAV 七种存储方式，可在界面随时切换
+- Steam 760 云端：把云存档直接写入当前登录账号的 AppID 760 云存储，按 `fsl/<AppID>/` 隔离，不需要第三方账号；需要 CloudRedirect 2.7.0+ 且 Steam 运行并已登录，与 Steam 截图共用 20 GB 容量，界面显示 760 云存储用量/上限并支持查看文件详情
 - 开关与存储位置变更需重启 Steam 生效，成就与时长跟随云端同步
 - 目标目录支持自定义路径与一键重置默认，切换位置时自动迁移旧存档
 - 展示并管理已重定向的游戏，支持一键打开路径和清空存档（游戏恢复最初状态）

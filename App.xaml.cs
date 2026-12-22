@@ -124,6 +124,17 @@ public partial class App : Application
             return;
         }
 
+        // Steam Cloud 760 管理 worker：子进程只调用 cloud_redirect.dll 的 CLI 导出，
+        // 不加载 hook DLL 到界面进程，也不参与单实例互斥。
+        if (e.Args.Length >= 2 && e.Args[0] == "--cloud760-worker")
+        {
+            int code;
+            try { code = Cloud760CliWorker.Run(e.Args); }
+            catch { code = -1; }
+            Shutdown(code);
+            return;
+        }
+
         // 单实例限制：已有实例时激活其窗口并退出（worker 子进程不参与）
         LocalizationService.Instance.SetLanguage(new SettingsService().Load().Language);
         var mutex = new Mutex(true, SingleInstanceMutexName, out var createdNew);
@@ -727,6 +738,7 @@ public partial class App : Application
         services.AddSingleton<IFeedbackService, FeedbackService>();
         services.AddSingleton<IAppUpdateService, AppUpdateService>();
         services.AddSingleton<ICloudRedirectService, CloudRedirectService>();
+        services.AddSingleton<ISteam760CloudService, Steam760CloudService>();
         services.AddSingleton<ITrainerService, TrainerService>();
         services.AddSingleton<ITrainerAutoLaunchService, TrainerAutoLaunchService>();
         services.AddSingleton<ISteamAchievementService, SteamAchievementService>();

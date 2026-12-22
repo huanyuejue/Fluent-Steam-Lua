@@ -100,7 +100,8 @@
 #### Cloud Save Redirection
 - Built on [CloudRedirect](https://github.com/huanyuejue/CloudRedirect)
 - Redirects Steam cloud saves of Lua-imported games to a storage location of your choice, fixing cloud save errors
-- Six storage backends: local folder, Google Drive, OneDrive, Cloudflare R2, S3-compatible storage and WebDAV, switchable at any time in the UI
+- Seven storage backends: local folder, Steam 760 Cloud, Google Drive, OneDrive, Cloudflare R2, S3-compatible storage and WebDAV, switchable at any time in the UI
+- Steam 760 Cloud writes saves into the signed-in Steam account's AppID 760 cloud storage under `fsl/<AppID>/`, with no third-party account; requires CloudRedirect 2.7.0+ with Steam running and signed in, the space is shared with Steam screenshots (20 GB quota), and the page shows 760 usage/limit plus per-game file details
 - Toggling and storage location changes take effect after a Steam restart; achievements and playtime still sync to cloud
 - The target directory supports custom paths and one-click reset to default; switching locations migrates existing saves
 - Lists and manages redirected games, with one-click open path and clear saves (restores the game to its original state)

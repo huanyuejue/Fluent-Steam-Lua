@@ -103,6 +103,7 @@ public class CloudRedirectService : ICloudRedirectService
     private const string EmbeddedResourceName = "SteamLuaManager.Resources.CloudRedirectDll.zip";
 
     private readonly ISteamPathService _steamPathService;
+    private readonly ISteam760CloudService _steam760;
     private readonly CloudProviderStore _store;
     private readonly object _embedLock = new();
     private byte[]? _embeddedDll;
@@ -110,9 +111,10 @@ public class CloudRedirectService : ICloudRedirectService
     private readonly Dictionary<int, List<CloudAppEntry>> _cloudEntries = new();
     private readonly object _cloudLock = new();
 
-    public CloudRedirectService(ISteamPathService steamPathService)
+    public CloudRedirectService(ISteamPathService steamPathService, ISteam760CloudService steam760)
     {
         _steamPathService = steamPathService;
+        _steam760 = steam760;
         _store = new CloudProviderStore(LoadR2Credentials, LoadS3Credentials, LoadWebDavCredentials, GetTokenPath);
     }
 
@@ -122,8 +124,11 @@ public class CloudRedirectService : ICloudRedirectService
     private static string DefaultSyncPath(string steamPath) => Path.Combine(steamPath, "Cloud_Archiving");
 
     // Steam 根目录：自定义优先，否则自动探测；找不到返回 null
-    private string? ResolveSteamPath() =>
-        _steamPathService.GetCustomPath() ?? _steamPathService.DetectSteamPath();
+    private string? ResolveSteamPath()
+    {
+        var custom = _steamPathService.GetCustomPath();
+        return string.IsNullOrWhiteSpace(custom) ? _steamPathService.DetectSteamPath() : custom;
+    }
 
     // 当前生效路径：已配置用配置值，否则回默认；Steam 未找到时返回空
     private string ResolveSyncPath()
@@ -501,6 +506,12 @@ public class CloudRedirectService : ICloudRedirectService
             // provider 传空=沿用现有值，免得重启用把已选云端打回本地
             var current = root["provider"]?.GetValue<string>();
             root["provider"] = string.IsNullOrEmpty(provider) ? (string.IsNullOrEmpty(current) ? "folder" : current) : provider;
+            if (root["provider"]?.GetValue<string>() == "steam760")
+            {
+                var steamPath = ResolveSteamPath();
+                if (!string.IsNullOrWhiteSpace(steamPath))
+                    root["steam_path"] = steamPath;
+            }
             root["sync_path"] = syncPath;
             root["sync_achievements"] = true;
             root["sync_playtime"] = true;
@@ -519,18 +530,37 @@ public class CloudRedirectService : ICloudRedirectService
 
     public IReadOnlyList<CloudProviderOption> ProviderOptions => BuildProviderOptions();
 
-    private static IReadOnlyList<CloudProviderOption> BuildProviderOptions() => new List<CloudProviderOption>
+    private static IReadOnlyList<CloudProviderOption> BuildProviderOptions()
     {
-        new("folder", L.Get("Cloud_ProviderLocal"), "Cloud_ProviderLocal"),
-        new("gdrive", "Google Drive"),
-        new("onedrive", "OneDrive"),
-        new("r2", "Cloudflare R2"),
-        new("s3", L.Get("Cloud_ProviderS3"), "Cloud_ProviderS3"),
-        new("webdav", "WebDAV"),
-    }.AsReadOnly();
+        var options = new List<CloudProviderOption>
+        {
+            new("folder", L.Get("Cloud_ProviderLocal"), "Cloud_ProviderLocal"),
+            new("gdrive", "Google Drive"),
+            new("onedrive", "OneDrive"),
+            new("r2", "Cloudflare R2"),
+            new("s3", L.Get("Cloud_ProviderS3"), "Cloud_ProviderS3"),
+            new("webdav", "WebDAV"),
+        };
+        // 2.7.0 之前的内嵌 DLL 不认识 steam760：不展示选项，免得选中后旧 DLL 退回 local-only
+        if (BundledDllSupportsSteam760())
+            options.Insert(1, new("steam760", L.Get("Cloud_ProviderSteam760"), "Cloud_ProviderSteam760"));
+        return options.AsReadOnly();
+    }
 
-    private static bool IsKnownProvider(string? id) =>
-        id is "folder" or "gdrive" or "onedrive" or "r2" or "s3" or "webdav";
+    private static bool BundledDllSupportsSteam760()
+    {
+        var version = CloudRedirectInfo.BundledVersion.Trim();
+        if (version.StartsWith("v", StringComparison.OrdinalIgnoreCase)) version = version[1..];
+        var suffix = version.IndexOfAny(new[] { '-', '+' });
+        if (suffix >= 0) version = version[..suffix];
+        return Version.TryParse(version, out var parsed) && parsed >= new Version(2, 7, 0);
+    }
+
+    private static bool IsKnownProvider(string? id)
+    {
+        if (id is "folder" or "gdrive" or "onedrive" or "r2" or "s3" or "webdav") return true;
+        return id == "steam760" && BundledDllSupportsSteam760();
+    }
 
     // 当前提供商：读不到/读到未知值一律回本地目录，保证 DLL 侧永远有确定行为
     public string GetCloudProvider()
@@ -580,6 +610,13 @@ public class CloudRedirectService : ICloudRedirectService
             }
 
             root["provider"] = provider;
+            if (provider == "steam760")
+            {
+                // 760 provider 读 config.json 里的绝对 steam_path（不走 token_path）
+                var steamPath = ResolveSteamPath();
+                if (!string.IsNullOrWhiteSpace(steamPath))
+                    root["steam_path"] = steamPath;
+            }
             // 这里按当前用户的 ConfigDir 重算落点，不沿用 config.json 里已有的值：
             // 历史配置可能带着别的 Windows 账号或别的机器的绝对路径，换环境后
             // 该文件不存在，DLL 侧会一路走到 init 失败并退回纯本地模式，
@@ -719,6 +756,7 @@ public class CloudRedirectService : ICloudRedirectService
                     ? $"{c.Endpoint.Trim().TrimEnd('/')}/{c.Bucket.Trim()}/{CloudProviderStore.NormalizePrefix(c.KeyPrefix)}" : "",
                 "webdav" => LoadWebDavCredentials() is { } w
                     ? $"WebDAV: {CloudProviderStore.ApplyDefaultWebDavRoot(w.Url)}{CloudProviderStore.NormalizePrefix(w.KeyPrefix)}" : "",
+                "steam760" => L.Get("Cloud_ProviderSteam760"),
                 _ => "",
             };
         }
@@ -733,6 +771,8 @@ public class CloudRedirectService : ICloudRedirectService
         var provider = GetCloudProvider();
         if (provider == "folder")
             throw new InvalidOperationException(L.Get("Cloud_FolderModeNoTest"));
+        if (provider == "steam760")
+            return _steam760.ProbeAsync(ct);
         return _store.ProbeAsync(provider, ct);
     }
 
@@ -971,6 +1011,8 @@ public class CloudRedirectService : ICloudRedirectService
         IProgress<string>? progress = null, CancellationToken ct = default)
     {
         var provider = GetCloudProvider();
+        if (provider == "steam760")
+            return await GetSteam760RedirectedAppsAsync(progress, ct);
         if (provider != "folder")
             return await GetCloudRedirectedAppsAsync(provider, progress, ct);
         lock (_cloudLock) { _cloudEntries.Clear(); }
@@ -995,6 +1037,39 @@ public class CloudRedirectService : ICloudRedirectService
             LogService.Warn(L.Get("LogCat_Cloud"), L.Get("Cloud_LogScanLocalFailed", ex.Message));
         }
         LogService.Info(L.Get("LogCat_Cloud"), L.Get("Cloud_LogLocalList", found.Count));
+        return found.OrderBy(kv => kv.Key).Select(kv => kv.Value).ToList();
+    }
+
+    // Steam 760 云端：远端文件按 AppId 汇总成与其它云源一致的名单；
+    // 时间取该游戏最新一个文件的修改时间，详情走行内的打开入口。
+    private async Task<List<RedirectedApp>> GetSteam760RedirectedAppsAsync(
+        IProgress<string>? progress, CancellationToken ct)
+    {
+        progress?.Report(L.Get("Cloud_Connecting"));
+        Steam760Inventory inventory;
+        try
+        {
+            inventory = await _steam760.ListAsync(ct);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            LogService.Warn(L.Get("LogCat_Cloud"), L.Get("Cloud_LogReadCloudListFailed", ex.Message));
+            throw new InvalidOperationException(L.Get("Cloud_ReadCloudListFailed", ex.Message), ex);
+        }
+        var found = new Dictionary<int, RedirectedApp>();
+        foreach (var group in inventory.Files.GroupBy(f => f.AppId))
+        {
+            if (!int.TryParse(group.Key, out var appId) || appId == 0) continue;
+            var times = group.Where(f => f.ModifiedTime.HasValue).Select(f => f.ModifiedTime!.Value).ToList();
+            DateTime? last = times.Count == 0 ? null : times.Max();
+            found.TryAdd(appId, new RedirectedApp(appId, string.Empty, last,
+                string.IsNullOrEmpty(inventory.Identity) ? null : inventory.Identity));
+        }
+        LogService.Info(L.Get("LogCat_Cloud"), L.Get("Cloud_LogCloudList", "steam760", found.Count));
         return found.OrderBy(kv => kv.Key).Select(kv => kv.Value).ToList();
     }
 
@@ -1034,7 +1109,8 @@ public class CloudRedirectService : ICloudRedirectService
         return found.OrderBy(kv => kv.Key).Select(kv => kv.Value).ToList();
     }
 
-    public IReadOnlyList<string> GetLastListFailures() => _store.GetLastListFailures();
+    public IReadOnlyList<string> GetLastListFailures() =>
+        GetCloudProvider() == "steam760" ? Array.Empty<string>() : _store.GetLastListFailures();
 
     // 云端源下打开路径的目标地址：Drive 进目录页，OneDrive 用条目自带链接，R2 进面板，S3 拼桶浏览地址；
     // 多账号取最近有存档时间的那个，最相关
@@ -1159,7 +1235,34 @@ public class CloudRedirectService : ICloudRedirectService
         // 云端源追加远端目标：本地缓存与 userdata 照常收拢，远端走在线统计；
         // 名单缓存缺失（未刷新直接删除）则现查远端，避免漏删
         var provider = GetCloudProvider();
-        if (provider != "folder")
+        if (provider == "steam760")
+        {
+            progress?.Report(L.Get("Cloud_ReadingCloudSaves"));
+            Steam760Inventory inventory;
+            try
+            {
+                inventory = await _steam760.ListAsync(ct);
+            }
+            catch (Exception ex)
+            {
+                throw new InvalidOperationException(L.Get("Cloud_ReadCloudSavesFailed", ex.Message), ex);
+            }
+            var files = inventory.Files.Where(f => f.AppId == appId.ToString()).ToList();
+            if (files.Count > 0)
+            {
+                var accountId = files[0].AccountId;
+                if (accountIds.Add(accountId))
+                {
+                    var userdataDir = Path.Combine(steamPath, "userdata", accountId, appId.ToString());
+                    if (Directory.Exists(userdataDir))
+                        targets.Add(CountTarget("userdata", accountId, userdataDir));
+                }
+                targets.Add(new DeleteTarget("cloud", accountId,
+                    CloudProviderStore.DescribeRemote("steam760", accountId, appId),
+                    files.Count, files.Sum(f => f.Size), "steam760"));
+            }
+        }
+        else if (provider != "folder")
         {
             progress?.Report(L.Get("Cloud_ReadingCloudSaves"));
             List<CloudAppEntry>? cached;
@@ -1262,6 +1365,9 @@ public class CloudRedirectService : ICloudRedirectService
         {
             Directory.CreateDirectory(preview.BackupDir);
             var copied = new List<(DeleteTarget Target, string BackupPath)>();
+            // 760 备份时记下这一批的精确路径，删除时只删这一批，避免备份与删除之间
+            // Steam 又写入的新文件没有备份就被删掉
+            var steam760DeletePaths = new Dictionary<DeleteTarget, List<string>>();
             // 目标序号参与备份目录名：同账号 storage 与旧版 blobs 同为 cache，必须分目录，否则验数误报
             for (var i = 0; i < preview.Targets.Count; i++)
             {
@@ -1269,7 +1375,36 @@ public class CloudRedirectService : ICloudRedirectService
                 ct.ThrowIfCancellationRequested();
                 status?.Report(L.Get("Cloud_BackingUp", KindLabel(t.Kind)));
                 var dest = Path.Combine(preview.BackupDir, t.AccountId, $"{t.Kind}_{i}");
-                if (t.Kind == "cloud")
+                if (t.Kind == "cloud" && t.Provider == "steam760")
+                {
+                    var inventory = await _steam760.ListAsync(ct);
+                    var files = inventory.Files
+                        .Where(f => f.AppId == preview.AppId.ToString() && f.AccountId == t.AccountId)
+                        .ToList();
+                    long totalBytes = 0;
+                    var backed = 0;
+                    foreach (var f in files)
+                    {
+                        ct.ThrowIfCancellationRequested();
+                        var fileDest = Path.Combine(dest, f.Name.Replace('/', Path.DirectorySeparatorChar));
+                        var parent = Path.GetDirectoryName(fileDest);
+                        if (!string.IsNullOrEmpty(parent)) Directory.CreateDirectory(parent);
+                        await _steam760.ReadAsync(f.Path, fileDest, ct);
+                        var written = new FileInfo(fileDest);
+                        if (!written.Exists || written.Length != f.Size)
+                            throw new InvalidOperationException(
+                                L.Get("Cloud_BackupIncompleteSize", KindLabel(t.Kind), f.Name));
+                        totalBytes += f.Size;
+                        backed++;
+                    }
+                    if (backed != files.Count)
+                        throw new InvalidOperationException(
+                            L.Get("Cloud_BackupIncompleteRemote", KindLabel(t.Kind), files.Count, backed));
+                    var backupTarget = new DeleteTarget(t.Kind, t.AccountId, t.Path, files.Count, totalBytes, t.Provider);
+                    copied.Add((backupTarget, dest));
+                    steam760DeletePaths[backupTarget] = files.Select(f => f.Path).ToList();
+                }
+                else if (t.Kind == "cloud")
                 {
                     if (string.IsNullOrEmpty(t.Provider))
                         throw new InvalidOperationException(L.Get("Cloud_DeleteNoProvider"));
@@ -1318,7 +1453,15 @@ public class CloudRedirectService : ICloudRedirectService
                 status?.Report(L.Get("Cloud_Deleting", KindLabel(t.Kind)));
                 try
                 {
-                    if (t.Kind == "cloud")
+                    if (t.Kind == "cloud" && t.Provider == "steam760")
+                    {
+                        if (!steam760DeletePaths.TryGetValue(t, out var paths))
+                            throw new InvalidOperationException("Missing Steam 760 backup path list");
+                        var deleteProgress = new Progress<(int Done, int Total)>(p =>
+                            status?.Report(L.Get("Cloud_Steam760_DeletingMany", p.Done, p.Total)));
+                        await _steam760.DeleteManyAsync(paths, deleteProgress, ct);
+                    }
+                    else if (t.Kind == "cloud")
                     {
                         var r = await _store.DeleteAppAsync(t.Provider!, t.AccountId, preview.AppId, status, ct);
                         if (!string.IsNullOrEmpty(r.Error))

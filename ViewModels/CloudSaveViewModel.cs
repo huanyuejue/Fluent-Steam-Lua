@@ -17,6 +17,7 @@ public partial class CloudSaveViewModel : ObservableObject, IDisposable
     private readonly IDialogService _dialogService;
     private readonly ISteamApiService _steamApiService;
     private readonly ILuaFileManager _luaFileManager;
+    private readonly ISteam760CloudService _steam760Service;
 
     private bool _syncingCloudEnabled;
     private bool _listProgressSeen;
@@ -125,7 +126,8 @@ public partial class CloudSaveViewModel : ObservableObject, IDisposable
         ISettingsService settingsService,
         IDialogService dialogService,
         ISteamApiService steamApiService,
-        ILuaFileManager luaFileManager)
+        ILuaFileManager luaFileManager,
+        ISteam760CloudService steam760Service)
     {
         _cloudService = cloudService;
         _steamPathService = steamPathService;
@@ -133,6 +135,7 @@ public partial class CloudSaveViewModel : ObservableObject, IDisposable
         _dialogService = dialogService;
         _steamApiService = steamApiService;
         _luaFileManager = luaFileManager;
+        _steam760Service = steam760Service;
         // 存储服务选项列表只构建一次，切语言靠刷新显示名而非重建列表
         CloudProviders = _cloudService.ProviderOptions.Select(o => new ProviderChoice(o)).ToList();
         LocalizationService.Instance.PropertyChanged += OnLanguageChanged;
@@ -149,6 +152,8 @@ public partial class CloudSaveViewModel : ObservableObject, IDisposable
         RefreshProviderStatus();
         SetIdleListHint();
         RefreshCloudDllState();
+        if (SelectedProvider == "steam760")
+            _ = RefreshSteam760QuotaAsync(CancellationToken.None);
         foreach (var g in RedirectedGames) g.RefreshLocalizedTexts();
         var games = RedirectedGames.ToList();
         _steamApiService.PopulateFromCache(games);
@@ -214,9 +219,37 @@ public partial class CloudSaveViewModel : ObservableObject, IDisposable
             {
                 _saveDirs.Clear();
                 RedirectedGames.Clear();
-                SetIdleListHint();
+                if (SelectedProvider == "steam760")
+                {
+                    ListStatusText = L.Get("Cloud_Steam760_NoSteam");
+                    IsListHintVisible = true;
+                    HasSteam760Quota = false;
+                    Steam760QuotaFraction = 0;
+                    Steam760QuotaText = L.Get("Cloud_Steam760_NoSteam");
+                }
+                else
+                {
+                    SetIdleListHint();
+                }
                 return;
             }
+
+            // Steam 没启动时这里直接给出可操作提示，不去等 worker 超时，也不把
+            // steam_pipe_unavailable 这种内部错误码丢给用户。
+            if (SelectedProvider == "steam760" && !SteamProcess.IsSteamRunning())
+            {
+                _saveDirs.Clear();
+                RedirectedGames.Clear();
+                HasSteam760Quota = false;
+                Steam760QuotaFraction = 0;
+                Steam760QuotaText = L.Get("Cloud_Steam760_SteamNotRunning");
+                ListStatusText = L.Get("Cloud_Steam760_SteamNotRunning");
+                IsListHintVisible = true;
+                return;
+            }
+
+            if (SelectedProvider == "steam760")
+                await RefreshSteam760QuotaAsync(ct);
 
             // 名单与封面沿用主页逻辑：先用 Lua 名单与本地缓存秒填，缺的再走网络补齐；
             // 连接与读取进度直接显示在列表区
@@ -328,9 +361,12 @@ public partial class CloudSaveViewModel : ObservableObject, IDisposable
     // 列表区闲置提示：未配置时显示，连接/读取中与失败时被替换
     private void SetIdleListHint()
     {
-        ListStatusText = SelectedProvider == "folder"
-            ? L.Get("Cloud_IdleFolderHint")
-            : L.Get("Cloud_IdleCloudHint");
+        ListStatusText = SelectedProvider switch
+        {
+            "folder" => L.Get("Cloud_IdleFolderHint"),
+            "steam760" => L.Get("Cloud_Steam760_EmptyHint"),
+            _ => L.Get("Cloud_IdleCloudHint"),
+        };
         IsListHintVisible = true;
     }
 
@@ -394,6 +430,19 @@ public partial class CloudSaveViewModel : ObservableObject, IDisposable
     {
         try
         {
+            // Steam 760 云端没有网页控制台；打开这个游戏的 760 文件详情窗口，
+            // 把外层列表里的 GameInfo 传进去，详情页和外面的卡片长得一样
+            if (_cloudService.GetCloudProvider() == "steam760")
+            {
+                var game = RedirectedGames.FirstOrDefault(g => g.AppId == appId)
+                           ?? new GameInfo { AppId = appId, GameName = $"AppID: {appId}" };
+                if (string.IsNullOrWhiteSpace(game.GameName)) game.GameName = $"AppID: {appId}";
+                var win = new Views.Steam760ManagerWindow(_steam760Service, game);
+                win.Owner = System.Windows.Application.Current.MainWindow;
+                win.ShowDialog();
+                _ = RefreshAsync();
+                return;
+            }
             // 云端源无本地目录，打开对应网页控制台
             if (_cloudService.GetCloudProvider() != "folder")
             {
@@ -424,7 +473,9 @@ public partial class CloudSaveViewModel : ObservableObject, IDisposable
     private async Task DeleteGameAsync(GameInfo? game)
     {
         if (IsBusy || game == null) return;
-        if (SteamProcess.IsSteamRunning())
+        var isCloud = _cloudService.GetCloudProvider() != "folder";
+        // Steam 760 的读删都要靠运行中的 Steam 会话；其它源删除前需要先退出 Steam
+        if (_cloudService.GetCloudProvider() != "steam760" && SteamProcess.IsSteamRunning())
         {
             SetListStatus(L.Get("Cloud_ExitSteamFirst"));
             await _dialogService.ShowAlertAsync(L.Get("Cloud_SteamRunningDeleteTitle"),
@@ -433,7 +484,6 @@ public partial class CloudSaveViewModel : ObservableObject, IDisposable
         }
 
         // 提供商在 preview 前捕获：确认文案、删除语义、完成提示与本次 preview 口径一致
-        var isCloud = _cloudService.GetCloudProvider() != "folder";
         DeletePreview preview;
         try
         {
@@ -654,6 +704,20 @@ public partial class CloudSaveViewModel : ObservableObject, IDisposable
     [ObservableProperty]
     private string _providerStatusLine = "";
 
+    // 远端根目录单独一行展示，不再拼在登录状态后面
+    [ObservableProperty]
+    private string _remoteRootLine = "";
+
+    // Steam 760 云端容量（整个 AppID 760 的配额，含截图等全部文件）
+    [ObservableProperty]
+    private string _steam760QuotaText = "";
+
+    [ObservableProperty]
+    private double _steam760QuotaFraction;
+
+    [ObservableProperty]
+    private bool _hasSteam760Quota;
+
     private string _remoteRootPart = "";
     private string _authStatusPart = "";
 
@@ -835,11 +899,45 @@ public partial class CloudSaveViewModel : ObservableObject, IDisposable
 
     private void UpdateProviderStatusLine()
     {
-        ProviderStatusLine = string.IsNullOrEmpty(_remoteRootPart)
-            ? _authStatusPart
-            : string.IsNullOrEmpty(_authStatusPart)
-                ? _remoteRootPart
-                : $"{_authStatusPart}；{_remoteRootPart}";
+        ProviderStatusLine = _authStatusPart;
+        RemoteRootLine = _remoteRootPart;
+    }
+
+    // 容量是 760 的整个云空间（含截图等），和 FSL 自己列表里只算 fsl/ 文件不同；
+    // 读取失败只影响这一小块，不打断存档名单与其它功能。
+    private async Task RefreshSteam760QuotaAsync(CancellationToken ct)
+    {
+        HasSteam760Quota = false;
+        Steam760QuotaText = L.Get("Cloud_Steam760_QuotaLoading");
+        Steam760QuotaFraction = 0;
+        try
+        {
+            var quota = await _steam760Service.GetQuotaAsync(ct);
+            var percent = quota.MaxBytes > 0 ? quota.UsedBytes * 100.0 / quota.MaxBytes : 0;
+            Steam760QuotaText = L.Get("Cloud_Steam760_QuotaSummary",
+                FormatSteam760Bytes(quota.UsedBytes), FormatSteam760Bytes(quota.MaxBytes),
+                percent.ToString("0.#"), quota.UsedFiles, quota.MaxFiles);
+            Steam760QuotaFraction = quota.MaxBytes > 0 ? Math.Clamp((double)quota.UsedBytes / quota.MaxBytes, 0, 1) : 0;
+            HasSteam760Quota = true;
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            Steam760QuotaText = L.Get("Cloud_Steam760_QuotaFailed", ex.Message);
+            LogService.Warn(L.Get("LogCat_Cloud"), L.Get("Cloud_Steam760_QuotaFailed", ex.Message));
+        }
+    }
+
+    // 容量按 Steam 配额的十进制单位显示，20 GB 就是 20 GB，不按 2 的幂换算
+    private static string FormatSteam760Bytes(long bytes)
+    {
+        if (bytes < 1000) return $"{bytes} B";
+        if (bytes < 1_000_000) return $"{bytes / 1000.0:0.#} KB";
+        if (bytes < 1_000_000_000) return $"{bytes / 1_000_000.0:0.##} MB";
+        return $"{bytes / 1_000_000_000.0:0.##} GB";
     }
 
     // 比对已部署 DLL 与包内版本，决定是否显示更新提示。
@@ -906,6 +1004,7 @@ public partial class CloudSaveViewModel : ObservableObject, IDisposable
                 "r2" => _cloudService.LoadR2Credentials() != null,
                 "s3" => _cloudService.LoadS3Credentials() != null,
                 "webdav" => _cloudService.LoadWebDavCredentials() != null,
+                "steam760" => !string.IsNullOrWhiteSpace(_steamPathService.GetCustomPath()) || !string.IsNullOrWhiteSpace(_steamPathService.DetectSteamPath()),
                 _ => false,
             };
         }
@@ -934,6 +1033,9 @@ public partial class CloudSaveViewModel : ObservableObject, IDisposable
                 case "webdav":
                     var (_, credMsg) = _cloudService.CheckStoredCredentials(SelectedProvider);
                     _authStatusPart = credMsg;
+                    break;
+                case "steam760":
+                    _authStatusPart = L.Get("Cloud_Steam760_Status");
                     break;
                 default:
                     _authStatusPart = string.Empty;
@@ -1091,11 +1193,14 @@ public partial class CloudSaveViewModel : ObservableObject, IDisposable
             "r2" => _cloudService.LoadR2Credentials() != null,
             "s3" => _cloudService.LoadS3Credentials() != null,
             "webdav" => _cloudService.LoadWebDavCredentials() != null,
+            "steam760" => !string.IsNullOrWhiteSpace(_steamPathService.GetCustomPath()) || !string.IsNullOrWhiteSpace(_steamPathService.DetectSteamPath()),
             _ => false,
         };
         if (!signedIn)
         {
-            ListStatusText = L.Get("Cloud_NotLoggedInTest", ProviderDisplayName(provider));
+            ListStatusText = provider == "steam760"
+                ? L.Get("Cloud_Steam760_NoSteam")
+                : L.Get("Cloud_NotLoggedInTest", ProviderDisplayName(provider));
             IsListHintVisible = true;
             return;
         }
