@@ -1210,6 +1210,7 @@
   "Cloud_PinOn": "on",
   "Cloud_PinOff": "off",
   "Cloud_LogPinSyncFailed": "Failed to sync DLL cloud switch (non-blocking): {0}",
+  "Cloud_LogPinReadFailed": "Failed to read DLL cloud switch config, treating it as enabled by default: {0}",
   "Cloud_ReadOldDirFailed": "Failed to read old directory: {0}",
   "Cloud_NestedDirs": "Old and new directories are nested, cannot migrate",
   "Cloud_Migrating": "Migrating old saves... ({0}/{1})",

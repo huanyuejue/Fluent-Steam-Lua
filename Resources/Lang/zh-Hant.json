@@ -1210,6 +1210,7 @@
   "Cloud_PinOn": "開",
   "Cloud_PinOff": "關",
   "Cloud_LogPinSyncFailed": "同步 DLL 雲開關失敗（不影響主流程）: {0}",
+  "Cloud_LogPinReadFailed": "讀取 DLL 雲開關配置失敗，按預設開啟處理: {0}",
   "Cloud_ReadOldDirFailed": "讀取舊目錄失敗：{0}",
   "Cloud_NestedDirs": "新舊目錄存在嵌套關係，無法遷移",
   "Cloud_Migrating": "正在遷移舊存檔... ({0}/{1})",

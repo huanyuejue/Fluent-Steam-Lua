@@ -161,6 +161,14 @@ public class CloudRedirectService : ICloudRedirectService
     public Task<CloudSaveStatus> RefreshStatusAsync(CancellationToken ct = default)
     {
         var enabled = _steamPathService.GetCloudEnabled();
+        // 主开关与 DLL 内部总闸任意一处关闭，界面都显示为关闭；用户重新打开时
+        // EnableAsync 会把两处一起写回开启，不会自动替用户修复状态。
+        if (enabled)
+        {
+            var steamPath = ResolveSteamPath();
+            if (!string.IsNullOrEmpty(steamPath))
+                enabled = IsPinConfigCloudEnabled(steamPath);
+        }
         var syncPath = ResolveSyncPath();
         return Task.FromResult(new CloudSaveStatus(enabled, syncPath));
     }
@@ -216,6 +224,30 @@ public class CloudRedirectService : ICloudRedirectService
         return Task.CompletedTask;
     }
 
+    // 读取 DLL 内部总闸供界面判断。文件不存在、字段缺失或类型不对时按 DLL 的
+    // 缺省行为 true 处理；只有读到明确的布尔 false 才视为关闭。
+    private bool IsPinConfigCloudEnabled(string steamPath)
+    {
+        try
+        {
+            var pinPath = Path.Combine(steamPath, "cloud_redirect", "config.json");
+            if (!File.Exists(pinPath)) return true;
+
+            using var doc = JsonDocument.Parse(File.ReadAllText(pinPath));
+            if (doc.RootElement.ValueKind != JsonValueKind.Object) return true;
+            if (!doc.RootElement.TryGetProperty("cloud_redirect", out var value) ||
+                (value.ValueKind != JsonValueKind.True && value.ValueKind != JsonValueKind.False))
+                return true;
+            return value.GetBoolean();
+        }
+        catch (Exception ex)
+        {
+            // 读取失败时 DLL 也会按默认值开启，界面不额外改变主开关状态
+            LogService.Warn(L.Get("LogCat_Cloud"), L.Get("Cloud_LogPinReadFailed", ex.Message));
+            return true;
+        }
+    }
+
     // DLL 内部总闸（<Steam>\cloud_redirect\config.json 的 cloud_redirect 布尔值）：
     // 文件不存在绝不创建（缺省即开启）；存在才跟随界面开关同步，其余键原样保留；
     // 解析失败原样保留；全程不抛异常，不阻断主开关流程
@@ -235,7 +267,10 @@ public class CloudRedirectService : ICloudRedirectService
                 LogService.Warn(L.Get("LogCat_Cloud"), L.Get("Cloud_LogPinParseFailed"));
                 return;
             }
-            if (root["cloud_redirect"]?.GetValue<bool>() == enabled) return;
+            var current = root["cloud_redirect"];
+            if (current is JsonValue &&
+                current.GetValueKind() is JsonValueKind.True or JsonValueKind.False &&
+                current.GetValue<bool>() == enabled) return;
             root["cloud_redirect"] = enabled;
             CloudCredentialStore.AtomicWriteAllText(pinPath,
                 root.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
