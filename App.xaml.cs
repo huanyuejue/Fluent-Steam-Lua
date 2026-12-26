@@ -425,7 +425,7 @@ public partial class App : Application
         if (ServiceProvider == null) return;
         try
         {
-            // 等主窗口首帧落定，避免确认弹窗抢在窗口之前创建
+            // 等主窗口首帧落定，避免更新提示窗口抢在主窗口之前创建
             await Task.Delay(1800);
 
             var cloudService = ServiceProvider.GetRequiredService<ICloudRedirectService>();
@@ -445,16 +445,37 @@ public partial class App : Application
 
             LogService.Info(L.Get("LogCat_Cloud"), L.Get("Cloud_LogDllUpdateFound", localVersion ?? "-", check.BundledVersion));
             var dialogService = ServiceProvider.GetRequiredService<IDialogService>();
-            // 弹窗里的本地版本跟包内标签统一成 v 前缀
+            // 窗口里的本地版本跟包内标签统一成 v 前缀
             var localDisplay = string.IsNullOrEmpty(localVersion)
                 ? L.Get("Cloud_DllVersionUnknown")
                 : localVersion.StartsWith("v", StringComparison.OrdinalIgnoreCase) ? localVersion : "v" + localVersion;
-            var accepted = await await owner.Dispatcher.InvokeAsync(() => dialogService.ShowConfirmAsync(
-                L.Get("Cloud_DllUpdatePromptTitle"),
-                L.Get("Cloud_DllUpdatePromptBody", localDisplay, check.BundledVersion),
-                L.Get("Cloud_DllUpdatePromptAccept"),
-                L.Get("Cloud_DllUpdatePromptLater")));
-            if (!accepted)
+
+            // 更新日志取内嵌 DLL 版本对应的 GitHub Release；拿不到也照常提示更新（窗口显示暂无更新日志）
+            var release = await cloudService.GetBundledReleaseNotesAsync();
+            var releaseUrl = release?.ReleaseUrl
+                ?? $"https://github.com/huanyuejue/CloudRedirect/releases/tag/{Uri.EscapeDataString(check.BundledVersion)}";
+            var action = await owner.Dispatcher.InvokeAsync(() =>
+            {
+                var window = new UpdateLogWindow(
+                    L.Get("Cloud_DllUpdatePromptTitle"),
+                    localDisplay,
+                    check.BundledVersion,
+                    release?.Notes,
+                    L.Get("Cloud_DllUpdatePromptAccept"),
+                    L.Get("App_OpenDownloadPage"),
+                    L.Get("Cloud_DllUpdatePromptLater"),
+                    L.Get("Cloud_DllUpdatePromptHint"))
+                { Owner = owner };
+                window.ShowDialog();
+                return window.Action;
+            });
+            if (action == UpdateLogAction.OpenReleasePage)
+            {
+                LogService.Info(L.Get("LogCat_Cloud"), L.Get("Cloud_LogDllUpdateOpenRelease"));
+                try { Process.Start(new ProcessStartInfo(releaseUrl) { UseShellExecute = true }); } catch { }
+                return;
+            }
+            if (action != UpdateLogAction.Update)
             {
                 LogService.Info(L.Get("LogCat_Cloud"), L.Get("Cloud_LogDllUpdateDeferred"));
                 return;

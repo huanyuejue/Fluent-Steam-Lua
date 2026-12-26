@@ -38,7 +38,7 @@ public partial class UpdateLogWindow : Window
 
     // 软件更新与内核更新共用同一个窗口：primaryText 为空时不显示主按钮（只读看日志的情况）
     public UpdateLogWindow(string title, string currentVersion, string latestVersion, string? releaseNotes,
-        string? primaryText, string secondaryText, string cancelText)
+        string? primaryText, string secondaryText, string cancelText, string? hint = null)
     {
         InitializeComponent();
         // 套主窗口同款主题窗样式与系统材质；标题栏高度设 0 隐藏系统标题栏，窗口内容自己排
@@ -51,6 +51,11 @@ public partial class UpdateLogWindow : Window
         TitleText.Text = title;
         CurrentVersionText.Text = $"{L.Get("App_CurrentVersion")}：{currentVersion}";
         LatestVersionText.Text = $"{L.Get("App_LatestVersion")}：{latestVersion}";
+        if (!string.IsNullOrWhiteSpace(hint))
+        {
+            HintText.Text = hint;
+            HintText.Visibility = Visibility.Visible;
+        }
 
         if (string.IsNullOrEmpty(primaryText))
         {

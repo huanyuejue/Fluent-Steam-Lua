@@ -23,7 +23,9 @@ public static class MarkdownRenderer
 {
     // 字体在渲染中反复用到，静态化避免每行都新建实例；BodyFont 对外暴露，
     // 让承载文档的控件复用同一份，避免各自再 new 一次
-    private static readonly FontFamily MonoFont = new("Cascadia Mono, Consolas");
+    // 代码字体要带中文字体兜底：更新日志的行内代码常夹中文（如 `Steam 760 云端`），
+    // 纯英文字体族缺中文字形时系统会回退到宋体，字形和字号观感都会跑偏
+    private static readonly FontFamily MonoFont = new("Cascadia Mono, Consolas, Microsoft YaHei");
     public static readonly FontFamily BodyFont = new("Microsoft YaHei");
     // iNKORE 的 ScrollViewer 是覆盖式滚动条（滚动条浮在内容上，宽 12），右侧要留出这块余量，
     // 靠文档的 PagePadding 让文字提前换行；给控件加 Margin 只会整体缩窄，文字照样被盖住

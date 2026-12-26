@@ -57,12 +57,17 @@ public enum CloudDllState
 // 检测结果：State 决定界面怎么提示，BundledVersion 用于文案展示
 public sealed record CloudDllCheck(CloudDllState State, string BundledVersion, string TargetPath);
 
+// 内嵌 DLL 版本对应的 GitHub Release 信息：Notes 是截出来的「更新内容」段（Markdown）
+public sealed record CloudRedirectReleaseInfo(string Version, string ReleaseUrl, string Notes);
+
 public interface ICloudRedirectService
 {
     // 已部署 DLL 与包内版本的比对：供界面在开启前提示"有更新需重新部署"
     CloudDllCheck CheckDeployedDll();
     // 只更新 DLL，不动开关与配置文件：用户只想换文件时不该顺手打开重定向
     void DeployDllOnly();
+    // 内嵌 DLL 版本对应的 GitHub Release 更新日志；取不到返回 null，不影响更新提示
+    Task<CloudRedirectReleaseInfo?> GetBundledReleaseNotesAsync(CancellationToken ct = default);
     Task<CloudSaveStatus> RefreshStatusAsync(CancellationToken ct = default);
     Task EnableAsync(string? syncPath, IProgress<string>? status, CancellationToken ct = default);
     Task DisableAsync();
@@ -104,6 +109,7 @@ public class CloudRedirectService : ICloudRedirectService
 
     private readonly ISteamPathService _steamPathService;
     private readonly ISteam760CloudService _steam760;
+    private readonly IHttpClientProvider _httpClientProvider;
     private readonly CloudProviderStore _store;
     private readonly object _embedLock = new();
     private byte[]? _embeddedDll;
@@ -111,10 +117,11 @@ public class CloudRedirectService : ICloudRedirectService
     private readonly Dictionary<int, List<CloudAppEntry>> _cloudEntries = new();
     private readonly object _cloudLock = new();
 
-    public CloudRedirectService(ISteamPathService steamPathService, ISteam760CloudService steam760)
+    public CloudRedirectService(ISteamPathService steamPathService, ISteam760CloudService steam760, IHttpClientProvider httpClientProvider)
     {
         _steamPathService = steamPathService;
         _steam760 = steam760;
+        _httpClientProvider = httpClientProvider;
         _store = new CloudProviderStore(LoadR2Credentials, LoadS3Credentials, LoadWebDavCredentials, GetTokenPath);
     }
 
@@ -483,6 +490,36 @@ public class CloudRedirectService : ICloudRedirectService
         if (bundled == null) return false;
         var local = ParseTagVersion(localVersion);
         return local == null || bundled > local;
+    }
+
+    private const string ReleaseRepo = "huanyuejue/CloudRedirect";
+
+    // 内嵌 DLL 版本对应的 GitHub Release 更新日志：只取「更新内容」那一段（Markdown），
+    // 供启动更新提示的更新日志窗口展示。拿不到返回 null，调用方照常提示更新
+    public async Task<CloudRedirectReleaseInfo?> GetBundledReleaseNotesAsync(CancellationToken ct = default)
+    {
+        var tag = CloudRedirectInfo.BundledVersion.Trim();
+        var pageUrl = $"https://github.com/{ReleaseRepo}/releases/tag/{Uri.EscapeDataString(tag)}";
+        try
+        {
+            var url = $"https://api.github.com/repos/{ReleaseRepo}/releases/tags/{Uri.EscapeDataString(tag)}";
+            var json = await _httpClientProvider.SendWithProxyRetryAsync(
+                "cloud-redirect-release",
+                TimeSpan.FromSeconds(10),
+                client => GitHubRateLimit.GetStringAsync(client, url, ct),
+                HttpHeaderHelper.ConfigureApp,
+                maxAttempts: 1);
+            using var doc = JsonDocument.Parse(json);
+            var body = doc.RootElement.TryGetProperty("body", out var bodyEl) ? bodyEl.GetString() ?? "" : "";
+            var releaseUrl = doc.RootElement.TryGetProperty("html_url", out var htmlEl) ? htmlEl.GetString() ?? "" : "";
+            var notes = ReleaseNotesLocalization.Select(body, "CloudRedirect", tag);
+            return new CloudRedirectReleaseInfo(tag, string.IsNullOrEmpty(releaseUrl) ? pageUrl : releaseUrl, notes);
+        }
+        catch (Exception ex)
+        {
+            LogService.Warn(L.Get("LogCat_Cloud"), L.Get("Cloud_LogDllReleaseNotesFailed", ex.Message));
+            return null;
+        }
     }
 
     public void DeployDllOnly()

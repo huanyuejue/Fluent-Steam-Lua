@@ -34,6 +34,8 @@
                            Foreground="{DynamicResource TextFillColorPrimaryBrush}"/>
                 <TextBlock x:Name="LatestVersionText" FontSize="15" Margin="0,2,0,2"
                            Foreground="{DynamicResource TextFillColorPrimaryBrush}"/>
+                <TextBlock x:Name="HintText" FontSize="13" TextWrapping="Wrap" Margin="0,8,0,0"
+                           Foreground="{DynamicResource TextFillColorSecondaryBrush}" Visibility="Collapsed"/>
             </StackPanel>
         </Border>
 
