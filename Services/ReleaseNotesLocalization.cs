@@ -11,6 +11,9 @@ public static class ReleaseNotesLocalization
     private sealed record KnownTranslation(string Project, string Tag, string SourceDigest, string ResourceKey);
     private sealed record Heading(int Line, int Level, string Title, string? Language, bool IsNotes);
 
+    private static readonly Regex HeadingRegex = new(@"^(#{1,6})\s+(.+?)\s*#*$");
+    private static readonly Regex FenceRegex = new(@"^ {0,3}(`{3,}|~{3,})(.*)$");
+
     private static readonly KnownTranslation[] KnownTranslations =
     {
         new("Fluent-Steam-Lua", "1.5.5.2", "ED3A87C72AB7987AC9EBC94C1300D2CF8806FCB6DF15B3B4B5154B38DBCB14F7", "ReleaseNotes_App_1_5_5_2"),
@@ -22,14 +25,42 @@ public static class ReleaseNotesLocalization
         if (string.IsNullOrWhiteSpace(body)) return "";
         language = LocalizationService.Normalize(language ?? LocalizationService.Instance.CurrentLanguage);
         var headingLanguage = LocalizationService.IsTraditional(language) ? "zh" : language;
+        var isApp = project.Equals("Fluent-Steam-Lua", StringComparison.OrdinalIgnoreCase);
         var lines = body.Replace("\r\n", "\n").Split('\n');
         var headings = new List<Heading>();
+        string? fence = null;
         for (var i = 0; i < lines.Length; i++)
         {
-            var match = Regex.Match(lines[i].Trim(), @"^(#{1,6})\s+(.+?)\s*#*$");
+            // Example headings inside fenced code are neither language labels nor section boundaries.
+            var marker = FenceRegex.Match(lines[i]);
+            if (marker.Success)
+            {
+                var token = marker.Groups[1].Value;
+                var info = marker.Groups[2].Value;
+                if (fence == null)
+                {
+                    if (token[0] == '~' || !info.Contains('`')) fence = token;
+                }
+                else if (token.StartsWith(fence, StringComparison.Ordinal) && string.IsNullOrWhiteSpace(info))
+                    fence = null;
+            }
+            if (fence != null) continue;
+            var match = HeadingRegex.Match(lines[i].Trim());
             if (!match.Success) continue;
             var title = match.Groups[2].Value;
             headings.Add(new Heading(i, match.Groups[1].Length, title, HeadingLanguage(title), IsNotesHeading(title)));
+        }
+
+        string Extract(Heading? heading)
+        {
+            string section;
+            if (heading == null) section = body.Trim();
+            else
+            {
+                var next = headings.FirstOrDefault(h => h.Line > heading.Line && h.Level <= heading.Level);
+                section = string.Join('\n', lines[(heading.Line + 1)..(next?.Line ?? lines.Length)]).Trim();
+            }
+            return isApp ? TrimAppInstallationFooter(section, tag) : section;
         }
 
         foreach (var heading in headings.Where(h => h.Language == headingLanguage))
@@ -38,16 +69,16 @@ public static class ReleaseNotesLocalization
             // the release notes, never an unrelated installation section.
             var parent = headings.LastOrDefault(h => h.Line < heading.Line && h.Level < heading.Level);
             if (heading.IsNotes || parent?.IsNotes == true
-                || headings.All(h => !h.IsNotes) && Regex.IsMatch(heading.Title, @"^(?:English|EN|中文|Chinese|ZH)$", RegexOptions.IgnoreCase))
+                || headings.All(h => !h.IsNotes) && IsLanguageLabel(heading.Title))
             {
-                var section = Extract(lines, heading);
-                if (!string.IsNullOrWhiteSpace(section)) return section;
+                var section = Extract(heading);
+                if (section.Length > 0) return section;
             }
         }
 
-        var generic = headings.FirstOrDefault(h => h.IsNotes);
-        var original = generic == null ? body.Trim() : Extract(lines, generic);
-        if (project.Equals("Fluent-Steam-Lua", StringComparison.OrdinalIgnoreCase)) original = TrimAppInstallationFooter(original);
+        // Try later notes when the first section is empty. Use the whole body only without a notes heading.
+        var original = headings.Where(h => h.IsNotes).DefaultIfEmpty()
+            .Select(Extract).FirstOrDefault(section => section.Length > 0) ?? "";
         if (language != "en" || !ContainsChinese(original)) return original;
 
         var digest = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(NormalizeSource(original))));
@@ -64,18 +95,8 @@ public static class ReleaseNotesLocalization
         return LocalizationService.Instance.GetStringForLanguage("ReleaseNotes_EnglishUnavailable", language) + "\n\n" + original;
     }
 
-    private static string Extract(string[] lines, Heading heading)
-    {
-        var end = lines.Length;
-        for (var i = heading.Line + 1; i < lines.Length; i++)
-        {
-            var line = lines[i].Trim();
-            var match = Regex.Match(line, @"^(#{1,6})\s+");
-            if (match.Success && match.Groups[1].Length <= heading.Level)
-            { end = i; break; }
-        }
-        return string.Join('\n', lines[(heading.Line + 1)..end]).Trim();
-    }
+    private static bool IsLanguageLabel(string title) =>
+        Regex.IsMatch(title, @"^(?:English|EN|中文|Chinese|ZH)$", RegexOptions.IgnoreCase);
 
     private static string? HeadingLanguage(string title)
     {
@@ -92,11 +113,25 @@ public static class ReleaseNotesLocalization
 
     private static bool ContainsChinese(string text) => text.Any(c => c is >= '\u3400' and <= '\u9fff');
 
-    // The app's release template puts its .NET installation footer after a
-    // separator. Ordinary separators inside release notes do not end a section.
-    private static string TrimAppInstallationFooter(string source)
+    // Only the complete .github/RELEASE_FOOTER.md at the end of this section is boilerplate.
+    private static string TrimAppInstallationFooter(string source, string? tag)
     {
-        var footer = Regex.Match(source, @"(?m)^\s*-{3,}\s*\n\s*>\s*包体不包含运行所需依赖");
-        return footer.Success ? source[..footer.Index].TrimEnd() : source;
+        var footer = Regex.Match(source,
+            @"(?m)^---\r?\n> 包体不包含运行所需依赖，需自行安装 \[\.NET [^\]\r\n]+\]\(https://dotnet\.microsoft\.com/[^)\r\n]+\)\r?\n" +
+            @">\r?\n> \*\*系统要求：\*\* [^\r\n]+\r?\n>\r?\n" +
+            @"> - `[^`\r\n]+` — 散文件版本\r?\n> - `[^`\r\n]+` — 单文件版本\z");
+        if (!footer.Success) return source;
+
+        // The release workflow can publish just its title and installation instructions.
+        var notes = source[..footer.Index].TrimEnd();
+        if (notes == $"# Fluent Steam Lua 管理工具 {tag}") return "";
+
+        // Empty language sections can leave just their headings in the fallback text.
+        foreach (var line in notes.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            var match = HeadingRegex.Match(line);
+            if (!match.Success || !IsLanguageLabel(match.Groups[2].Value)) return notes;
+        }
+        return "";
     }
 }

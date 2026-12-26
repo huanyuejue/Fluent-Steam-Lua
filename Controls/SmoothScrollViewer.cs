@@ -50,7 +50,7 @@ public class SmoothScrollViewer : ScrollViewer
 
     private void StartAnimation()
     {
-        var anim = new DoubleAnimation(_targetOffset, TimeSpan.FromMilliseconds(AnimationDurationMs))
+        var anim = new DoubleAnimation(VerticalOffset, _targetOffset, TimeSpan.FromMilliseconds(AnimationDurationMs))
         {
             EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
         };
@@ -71,6 +71,8 @@ public class SmoothScrollViewer : ScrollViewer
         // （拖动滚动条、ScrollToTop 等），打断动画并同步目标，避免下次滚轮跳变
         if (_animating && Math.Abs(VerticalOffset - _lastAnimatedValue) > 1.5)
         {
+            // 移除动画会恢复属性基值，先同步到用户手动滚动的位置。
+            SetValue(AnimatedOffsetProperty, VerticalOffset);
             BeginAnimation(AnimatedOffsetProperty, null);
             _animating = false;
             _targetOffset = VerticalOffset;

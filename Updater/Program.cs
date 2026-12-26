@@ -1,14 +1,16 @@
 using System.Diagnostics;
 using System.Runtime.InteropServices;
+using System.Security.Cryptography;
 using System.Threading;
 using System.Globalization;
 using System.Text.Json;
+using Microsoft.Win32.SafeHandles;
 using SteamLuaManager;
 using SteamLuaManager.Services;
 
 // 独立更新器：主程序退出后接管文件替换，避免运行时文件锁定。
-// 参数: --pid <主进程id> --staging <新文件目录> --target <安装目录> --exe <主程序文件名> --version <新版本号>
-// 约定: staging 内为相对安装目录的文件布局；仅搬入 staging 中列出的文件，其余文件（配置/缓存/日志）原样保留。
+// 参数: --pid <主进程id> --staging <本轮更新目录> --target <安装目录> --exe <主程序文件名> --version <新版本号>
+// 仅搬入本轮更新目录下 payload 中的文件，其余文件（配置/缓存/日志）原样保留。
 // 成功静默退出（新程序已拉起）；失败弹框说明并尝试回滚，未做任何更改时静默退出。
 
 var opts = ParseArgs(args);
@@ -28,7 +30,7 @@ try
 catch { } // Missing or unreadable settings use the Windows display language.
 LocalizationService.Instance.SetLanguage(language);
 if (!opts.TryGetValue("--pid", out var pidText) || !int.TryParse(pidText, out var pid)
-    || !opts.TryGetValue("--staging", out var stagingDir)
+    || !opts.TryGetValue("--staging", out var workspace)
     || !opts.TryGetValue("--target", out var targetDir)
     || !opts.TryGetValue("--exe", out var exeName)
     || !opts.TryGetValue("--version", out var version))
@@ -46,7 +48,7 @@ try
 }
 catch { }
 
-Log(L.Get("Updater_Started", pid, stagingDir, targetDir, exeName, version));
+Log(L.Get("Updater_Started", pid, workspace, targetDir, exeName, version));
 Log(L.Get("Updater_CommandLine", Environment.CommandLine));
 
 // 0. 先试写目标目录：Program Files 一类无权限目录、被管理员属主锁定的目录，
@@ -90,12 +92,17 @@ catch (Exception ex)
     return Fail(L.Get("Updater_WaitFailed"));
 }
 
-if (string.IsNullOrEmpty(stagingDir) || !Directory.Exists(stagingDir))
+var stagingDir = Path.Combine(workspace, "payload");
+if (string.IsNullOrEmpty(workspace) || !Directory.Exists(stagingDir))
     return Fail(L.Get("Updater_StagingMissing"));
 if (string.IsNullOrEmpty(targetDir) || !Directory.Exists(targetDir))
     return Fail(L.Get("Updater_TargetMissing"));
 
 // 2. 收集待搬入文件（相对路径），校验主程序在其中
+// 兼容带顶层目录的老包体布局：根下仅有一个子目录时下沉一层
+var rootEntries = Directory.GetFileSystemEntries(stagingDir);
+if (rootEntries.Length == 1 && Directory.Exists(rootEntries[0]))
+    stagingDir = rootEntries[0];
 var stagedFiles = Directory.GetFiles(stagingDir, "*", SearchOption.AllDirectories)
     .Select(f => Path.GetRelativePath(stagingDir, f))
     .ToList();
@@ -104,25 +111,15 @@ if (string.IsNullOrEmpty(exeName)
     return Fail(L.Get("Updater_ExeMissing"));
 
 // 3. 先备份目标同名文件，再搬入；失败按已搬入清单逆序回滚
-var backupDir = Path.Combine(targetDir, $"backup-{version}");
-var moved = new List<string>();
+var backupDir = Path.Combine(workspace, "backup");
+var backups = new Dictionary<string, (FileSnapshot Original, FileSnapshot Backup)>();
+var moved = new List<(string Rel, FileSnapshot Installed)>();
 List<string> stoppedMonitors = new();
 try
 {
-    // 同版本重试时上次失败可能留下只读残留文件，不清掉会 poison 下一次备份；
-    // 先整体清掉重建，清不掉也不拦路，后面单文件覆盖时各自再清一次
-    try
-    {
-        if (Directory.Exists(backupDir))
-        {
-            foreach (var f in Directory.GetFiles(backupDir, "*", SearchOption.AllDirectories))
-            {
-                try { File.SetAttributes(f, FileAttributes.Normal); } catch { }
-            }
-            Directory.Delete(backupDir, recursive: true);
-        }
-    }
-    catch (Exception ex) { Log(L.Get("Updater_BackupCleanupFailed", ex.Message)); }
+    // 不复用上次失败时可能仍需恢复的备份。
+    if (Directory.Exists(backupDir))
+        throw new IOException(L.Get("Updater_BackupFailed", backupDir, L.Get("Updater_InvalidArgs")));
 
     foreach (var rel in stagedFiles)
     {
@@ -137,8 +134,10 @@ try
                 Directory.CreateDirectory(Path.GetDirectoryName(backup)!);
                 try { File.SetAttributes(dest, FileAttributes.Normal); }
                 catch (Exception attrEx) { Log(L.Get("Updater_AttributesFailed", rel, attrEx.Message)); }
-                try { if (File.Exists(backup)) File.SetAttributes(backup, FileAttributes.Normal); } catch { }
-                File.Copy(dest, backup, overwrite: true);
+                var original = FileSnapshot.Read(dest);
+                File.Copy(dest, backup, overwrite: false);
+                // 记录副本自身的 ID，替换前再用原件的摘要核对副本。
+                backups.Add(rel, (original, FileSnapshot.Read(backup, expectedHash: original.Hash)));
                 backupError = null;
                 break;
             }
@@ -161,6 +160,7 @@ try
     {
         var src = Path.Combine(stagingDir, rel);
         var dest = Path.Combine(targetDir, rel);
+        var replacing = backups.TryGetValue(rel, out var saved);
         Directory.CreateDirectory(Path.GetDirectoryName(dest)!);
         Exception? lastError = null;
         // 杀毒软件/OneDrive 会瞬时锁文件，单次失败直接判死刑太冤，重试几次
@@ -168,11 +168,16 @@ try
         {
             try
             {
-                if (File.Exists(dest))
+                var installed = FileSnapshot.Read(src);
+                if (replacing)
                 {
+                    saved.Backup.Verify(Path.Combine(backupDir, rel));
+                    saved.Original.Verify(dest);
                     try { File.SetAttributes(dest, FileAttributes.Normal); } catch { }
                 }
-                File.Move(src, dest, overwrite: true);
+                // 未备份的位置只允许首次创建，若途中出现同名文件，保持原样并中止。
+                File.Move(src, dest, overwrite: replacing);
+                moved.Add((rel, installed));
                 lastError = null;
                 break;
             }
@@ -185,26 +190,35 @@ try
         }
         if (lastError != null)
             throw new IOException(L.Get("Updater_MoveFailed", rel, lastError.Message), lastError);
-        moved.Add(rel);
     }
     RestartStoppedProcesses(stoppedMonitors);
 }
 catch (Exception ex)
 {
     Log(L.Get("Updater_RollbackStart", ex.Message, moved.Count));
-    foreach (var rel in ((IEnumerable<string>)moved).Reverse())
+    foreach (var (rel, installed) in moved.AsEnumerable().Reverse())
     {
         try
         {
             var backup = Path.Combine(backupDir, rel);
             var dest = Path.Combine(targetDir, rel);
-            if (!File.Exists(backup))
+            if (!backups.TryGetValue(rel, out var saved))
+            {
+                // 仅撤回本轮成功新增且未被替换或改写的文件，绝不覆盖重新占用的暂存位置。
+                installed.Verify(dest);
+                File.Move(dest, Path.Combine(stagingDir, rel), overwrite: false);
+            }
+            else if (!File.Exists(backup))
             {
                 Log(L.Get("Updater_RollbackSkipped", rel));
                 continue;
             }
-            try { if (File.Exists(dest)) File.SetAttributes(dest, FileAttributes.Normal); } catch { }
-            File.Move(backup, dest, overwrite: true);
+            else
+            {
+                saved.Backup.Verify(backup);
+                installed.Verify(dest);
+                File.Move(backup, dest, overwrite: true);
+            }
             Log(L.Get("Updater_RollbackDone", rel));
         }
         catch (Exception rex)
@@ -222,12 +236,18 @@ if (File.Exists(newExePath))
 {
     try
     {
-        Process.Start(new ProcessStartInfo
+        using var process = Process.Start(new ProcessStartInfo
         {
             FileName = newExePath,
             WorkingDirectory = targetDir,
             UseShellExecute = true,
         });
+        // 只有成功启动新版后才允许清理本轮工作目录和备份。
+        if (process != null)
+        {
+            try { File.WriteAllText(Path.Combine(workspace, ".completed"), Path.GetFileName(workspace)); }
+            catch (Exception ex) { Log(L.Get("Updater_StagingCleanupFailed", ex.Message)); }
+        }
     }
     catch (Exception ex)
     {
@@ -240,17 +260,6 @@ else
     Log(L.Get("Updater_LaunchSkipped", newExePath));
 }
 
-// 5. 打扫 staging（备份由新版首次启动时删除）
-try
-{
-    if (Directory.Exists(stagingDir))
-        Directory.Delete(stagingDir, recursive: true);
-}
-catch (Exception ex)
-{
-    Log(L.Get("Updater_StagingCleanupFailed", ex.Message));
-}
-
 Log(L.Get("Updater_Completed"));
 return 0;
 
@@ -259,9 +268,9 @@ static bool CanWriteDirectory(string dir)
 {
     try
     {
-        var probe = Path.Combine(dir, $".write_test_{Guid.NewGuid():N}.tmp");
-        File.WriteAllBytes(probe, new byte[1]);
-        File.Delete(probe);
+        using var probe = new FileStream(Path.Combine(dir, Path.GetRandomFileName()),
+            FileMode.CreateNew, FileAccess.Write, FileShare.None, 1, FileOptions.DeleteOnClose);
+        probe.WriteByte(0);
         return true;
     }
     catch
@@ -394,6 +403,40 @@ static int Fail(string message)
     Log("FAIL: " + message);
     Native.MessageBoxW(nint.Zero, message + L.Get("Updater_ManualDownload"), L.Get("Updater_Title"), 0x10);
     return 1;
+}
+
+// 暂存目录与安装目录同卷。移动后文件 ID 不变，摘要额外识别原地改写。
+readonly record struct FileSnapshot(ulong Volume, Guid Id, string Hash)
+{
+    [StructLayout(LayoutKind.Sequential)]
+    private struct FileIdInfo
+    {
+        public ulong Volume;
+        public Guid Id;
+    }
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool GetFileInformationByHandleEx(SafeFileHandle file, int infoClass,
+        out FileIdInfo info, int size);
+
+    public static FileSnapshot Read(string path, string? expectedHash = null)
+    {
+        const int FileIdInfoClass = 18;
+        if ((File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0)
+            throw new IOException($"Unexpected link: {path}");
+        using var file = File.OpenRead(path);
+        if (!GetFileInformationByHandleEx(file.SafeFileHandle, FileIdInfoClass, out var info, Marshal.SizeOf<FileIdInfo>()))
+            throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error());
+        if (info.Id == Guid.Empty)
+            throw new IOException($"Missing file ID: {path}");
+        return new FileSnapshot(info.Volume, info.Id, expectedHash ?? Convert.ToHexString(SHA256.HashData(file)));
+    }
+
+    public void Verify(string path)
+    {
+        if (Read(path) != this)
+            throw new IOException($"File changed: {path}");
+    }
 }
 
 static class Native

@@ -14,9 +14,10 @@ public partial class FaqWindow : Window
 {
     public FaqWindow()
     {
-        DataContext = new AboutViewModel();
+        var viewModel = new AboutViewModel();
+        DataContext = viewModel;
+        Closed += (_, _) => viewModel.Dispose();
         InitializeComponent();
-        Title = L.Get("Faq_Title");
         WindowHelper.SetUseModernWindowStyle(this, true);
         ApplyBackdrop();
         // 打开不抢焦点：默认会落到搜索框，清掉它

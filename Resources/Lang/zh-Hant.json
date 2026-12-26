@@ -312,6 +312,8 @@
   "Home_ColStatus": "入庫狀態",
   "Home_EmptyTitle": "還沒有入庫的遊戲",
   "Home_EmptyDesc": "將 .lua、.bin 或 .manifest 文件拖拽到此處，或點擊上方導入文件按鈕",
+  "Home_NoMatchTitle": "未找到符合條件的遊戲",
+  "Home_NoMatchDesc": "試試其他關鍵字或調整篩選條件",
   "Home_SelectedCount": "已選擇 {0}/{1}",
   "Home_KernelUpdate": "檢測到 OST 內核新版本 {0}（當前 {1}），請前往右下角工具欄更新",
   "Home_FetchingInfo": "正在獲取遊戲信息…",

@@ -68,9 +68,7 @@ public class BoolInvertConverter : IValueConverter
 {
     public object Convert(object value, Type targetType, object parameter, CultureInfo culture)
     {
-        if (value is bool b && b)
-            return SteamLuaManager.L.Get("Common_Stop");
-        return SteamLuaManager.L.Get("Auth_ExtractBtn");
+        return value is bool b && !b;
     }
 
     public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture)

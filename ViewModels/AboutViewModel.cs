@@ -6,7 +6,7 @@ using SteamLuaManager.Services;
 namespace SteamLuaManager.ViewModels;
 
 // 常见问题窗口的数据：问题列表 + 关键字过滤；VM 无外部依赖，由窗口直接持有
-public partial class AboutViewModel : ObservableObject
+public partial class AboutViewModel : ObservableObject, IDisposable
 {
     [ObservableProperty]
     private string _searchText = string.Empty;
@@ -41,8 +41,11 @@ public partial class AboutViewModel : ObservableObject
         RefreshFilteredFaqs();
     }
 
+    public void Dispose() => LocalizationService.Instance.PropertyChanged -= OnLanguageChanged;
+
     private void OnLanguageChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
     {
+        if (e.PropertyName != nameof(LocalizationService.CurrentLanguage)) return;
         _allFaqs.Clear();
         _allFaqs.AddRange(BuildFaqs());
         RefreshFilteredFaqs();

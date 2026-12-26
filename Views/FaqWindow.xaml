@@ -4,7 +4,7 @@
         xmlns:l="clr-namespace:SteamLuaManager.Markup"
         xmlns:controls="clr-namespace:SteamLuaManager.Controls"
         xmlns:ui="http://schemas.inkore.net/lib/ui/wpf/modern"
-        Title="{l:Loc About_Faq}" Width="520" Height="640" MinWidth="420" MinHeight="420"
+        Title="{l:Loc Faq_Title}" Width="520" Height="640" MinWidth="420" MinHeight="420"
         WindowStartupLocation="CenterOwner"
         TextOptions.TextFormattingMode="Display"
         TextOptions.TextRenderingMode="Grayscale"

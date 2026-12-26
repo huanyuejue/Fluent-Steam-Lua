@@ -312,6 +312,8 @@
   "Home_ColStatus": "Status",
   "Home_EmptyTitle": "No imported games yet",
   "Home_EmptyDesc": "Drag .lua, .bin or .manifest files here, or use Import above",
+  "Home_NoMatchTitle": "No matching games found",
+  "Home_NoMatchDesc": "Try a different search or change the filter.",
   "Home_SelectedCount": "Selected {0} of {1}",
   "Home_KernelUpdate": "OST kernel update {0} available (current {1}), update from the toolbar",
   "Home_FetchingInfo": "Fetching game info…",

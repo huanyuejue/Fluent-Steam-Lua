@@ -252,6 +252,34 @@ public partial class AboutView : UserControl, INotifyPropertyChanged
             Margin = new Thickness(0, 4, 0, 0)
         };
         stack.Children.Add(limitHint);
+        var textHint = new TextBlock { TextWrapping = TextWrapping.Wrap, Visibility = Visibility.Collapsed };
+        textHint.SetResourceReference(TextBlock.ForegroundProperty, "AccentFillColorDefaultBrush");
+        stack.Children.Add(textHint);
+        var dialog = new ContentDialog
+        {
+            Title = L.Get("About_Feedback"),
+            Content = stack,
+            PrimaryButtonText = L.Get("About_FbSend"),
+            CloseButtonText = L.Get("Common_Cancel"),
+            DefaultButton = ContentDialogButton.Primary,
+            IsPrimaryButtonEnabled = false
+        };
+        bool attachmentsValid = true;
+        void RefreshValidation()
+        {
+            var error = FeedbackService.GetTextError(titleBox.Text.Trim(), bodyBox.Text.Trim());
+            textHint.Text = error ?? string.Empty;
+            textHint.Visibility = error == null ? Visibility.Collapsed : Visibility.Visible;
+            dialog.IsPrimaryButtonEnabled = error == null && attachmentsValid;
+        }
+        titleBox.TextChanged += (_, _) => RefreshValidation();
+        bodyBox.TextChanged += (_, _) => RefreshValidation();
+        dialog.PrimaryButtonClick += (_, args) =>
+        {
+            // 文件可能在选择后被修改或移走，关闭表单前再核对一次。
+            RefreshSizeText();
+            args.Cancel = !dialog.IsPrimaryButtonEnabled;
+        };
         logCheck.Checked += (_, _) =>
         {
             logHint.Visibility = Visibility.Collapsed;
@@ -272,42 +300,26 @@ public partial class AboutView : UserControl, INotifyPropertyChanged
         {
             try
             {
-                long total = 0;
-                foreach (var item in attachedFiles)
-                {
-                    try { total += new FileInfo(item.FullPath).Length; } catch { }
-                }
-                try
-                {
-                    if (logCheck.IsChecked == true && File.Exists(LogService.LogFilePath))
-                        total += new FileInfo(LogService.LogFilePath).Length;
-                }
-                catch { }
-                var count = attachedFiles.Count + (logCheck.IsChecked == true ? 1 : 0);
-                if (count == 0)
-                {
-                    sizeText.Text = L.Get("About_FbNoAttach");
-                    sizeText.FontWeight = FontWeights.Normal;
-                    sizeText.ClearValue(TextBlock.ForegroundProperty);
-                    return;
-                }
-                // 体积按 Base64 膨胀后估算，与发送时校验口径一致；超限仅提示不拦截，选择不受影响
-                var overLimit = total * 4L / 3L > FeedbackService.MaxAttachmentsBytes;
-                sizeText.Text = overLimit
-                    ? L.Get("About_FbSizeOver", count, (total / 1048576.0).ToString("F1"))
-                    : L.Get("About_FbSize", count, (total / 1048576.0).ToString("F1"));
-                if (overLimit)
-                {
-                    sizeText.FontWeight = FontWeights.SemiBold;
-                    sizeText.SetResourceReference(TextBlock.ForegroundProperty, "AccentFillColorDefaultBrush");
-                }
-                else
-                {
-                    sizeText.FontWeight = FontWeights.Normal;
-                    sizeText.ClearValue(TextBlock.ForegroundProperty);
-                }
+                var includeLog = logCheck.IsChecked == true;
+                var count = attachedFiles.Count + (includeLog ? 1 : 0);
+                var (total, overLimit) = FeedbackService.GetAttachmentSize(includeLog, attachedFiles.Select(x => x.FullPath));
+                attachmentsValid = !overLimit;
+                sizeText.Text = count == 0 ? L.Get("About_FbNoAttach")
+                    : L.Get(overLimit ? "About_FbSizeOver" : "About_FbSize", count, (total / 1048576.0).ToString("F1"));
             }
-            catch { sizeText.Text = L.Get("About_FbNoAttach"); }
+            catch (Exception ex)
+            {
+                attachmentsValid = false;
+                sizeText.Text = ex.Message;
+            }
+            SetSizeWarning(!attachmentsValid);
+            RefreshValidation();
+        }
+        void SetSizeWarning(bool warning)
+        {
+            sizeText.FontWeight = warning ? FontWeights.SemiBold : FontWeights.Normal;
+            if (warning) sizeText.SetResourceReference(TextBlock.ForegroundProperty, "AccentFillColorDefaultBrush");
+            else sizeText.ClearValue(TextBlock.ForegroundProperty);
         }
         addButton.Click += (_, _) =>
         {
@@ -335,33 +347,28 @@ public partial class AboutView : UserControl, INotifyPropertyChanged
             RefreshSizeText();
         };
 
-        var dialog = new ContentDialog
-        {
-            Title = L.Get("About_Feedback"),
-            Content = stack,
-            PrimaryButtonText = L.Get("About_FbSend"),
-            CloseButtonText = L.Get("Common_Cancel"),
-            DefaultButton = ContentDialogButton.Primary
-        };
-        if (await ContentDialogGate.ShowAsync(dialog) != ContentDialogResult.Primary) return;
-
-        var title = titleBox.Text.Trim();
-        var body = bodyBox.Text.Trim();
-        var contact = contactBox.Text.Trim();
-        if (string.IsNullOrEmpty(title) || string.IsNullOrEmpty(body))
-        {
-            await ShowDialogAsync(L.Get("Main_Tip"), L.Get("About_FbEmptyWarn"));
-            return;
-        }
-
         try
         {
-            var feedback = App.ServiceProvider?.GetRequiredService<IFeedbackService>();
-            if (feedback == null) return;
-            await feedback.SubmitAsync(title, body, contact,
-                attachLog: logCheck.IsChecked == true,
-                attachmentPaths: attachedFiles.Select(x => x.FullPath).ToList());
-            await ShowDialogAsync(L.Get("About_FbSentTitle"), L.Get("About_FbSentBody"));
+            while (await ContentDialogGate.ShowAsync(dialog) == ContentDialogResult.Primary)
+            {
+                var feedback = App.ServiceProvider?.GetRequiredService<IFeedbackService>();
+                if (feedback == null) return;
+                try
+                {
+                    await feedback.SubmitAsync(titleBox.Text.Trim(), bodyBox.Text.Trim(), contactBox.Text.Trim(),
+                        attachLog: logCheck.IsChecked == true,
+                        attachmentPaths: attachedFiles.Select(x => x.FullPath).ToList());
+                }
+                catch (FeedbackService.AttachmentException ex)
+                {
+                    // 已锁定的文件仍可查询大小。保留原表单，让用户解锁后重试或移除附件。
+                    sizeText.Text = ex.Message;
+                    SetSizeWarning(true);
+                    continue;
+                }
+                await ShowDialogAsync(L.Get("About_FbSentTitle"), L.Get("About_FbSentBody"));
+                return;
+            }
         }
         catch (OperationCanceledException)
         {

@@ -19,6 +19,7 @@ public class AppUpdateService : IAppUpdateService
 {
     private readonly IHttpClientProvider _httpClientProvider;
     private readonly ISettingsService _settingsService;
+    private const string StagingPrefix = ".FluentSteamLua-update-";
 
     // 单下载源总预算：多源串行，慢源不能无限拖；用户取消走 ct 立刻中断
     private static readonly TimeSpan PerSourceBudget = TimeSpan.FromSeconds(300);
@@ -48,18 +49,15 @@ public class AppUpdateService : IAppUpdateService
             throw new InvalidOperationException(L.Get("Svc_AusNoAsset"));
 
         // 安装目录不可写时直接报错，免得下完包才发现装不上
-        var probePath = Path.Combine(InstallDir, ".write-test");
         try
         {
-            using var probe = File.Create(probePath);
+            using var probe = new FileStream(Path.Combine(InstallDir, Path.GetRandomFileName()),
+                FileMode.CreateNew, FileAccess.Write, FileShare.None, 1, FileOptions.DeleteOnClose);
+            probe.WriteByte(0);
         }
         catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
         {
             throw new InvalidOperationException(L.Get("Svc_AusDirNotWritable"), ex);
-        }
-        finally
-        {
-            try { File.Delete(probePath); } catch { }
         }
 
         // 下载源：用户在设置里选了镜像则该镜像首位、直连垫底
@@ -73,7 +71,7 @@ public class AppUpdateService : IAppUpdateService
                 ? L.Get("Svc_AusDownloading", GitHubMirror.SourceDisplayName(src))
                 : L.Get("Svc_AusRetrySource", GitHubMirror.SourceDisplayName(sources[i - 1]), GitHubMirror.SourceDisplayName(src)));
 
-            var tempZip = Path.Combine(Path.GetTempPath(), $"FluentSteamLuaUpdate_{Guid.NewGuid():N}.zip");
+            string? tempZip = null;
             try
             {
                 using (var response = await _httpClientProvider.SendWithProxyRetryAsync(
@@ -86,7 +84,9 @@ public class AppUpdateService : IAppUpdateService
                     var totalBytes = response.Content.Headers.ContentLength ?? -1;
 
                     await using var httpStream = await response.Content.ReadAsStreamAsync(ct);
-                    await using var fileStream = File.Create(tempZip);
+                    var path = Path.Combine(Path.GetTempPath(), $"FluentSteamLuaUpdate_{Guid.NewGuid():N}.zip");
+                    await using var fileStream = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+                    tempZip = path;
 
                     var buffer = new byte[81920];
                     long readBytes = 0;
@@ -109,20 +109,26 @@ public class AppUpdateService : IAppUpdateService
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
-                try { File.Delete(tempZip); } catch { }
                 throw;
             }
             catch (Exception ex)
             {
                 lastError = ex;
                 LogService.Warn(L.Get("LogCat_Update"), L.Get("Svc_AusSourceFailed", src, ex.Message));
-                try { File.Delete(tempZip); } catch { }
+            }
+            finally
+            {
+                if (tempZip != null && downloadedZip == null)
+                {
+                    try { File.Delete(tempZip); } catch { }
+                }
             }
         }
 
         if (downloadedZip == null)
             throw new InvalidOperationException(L.Get("Svc_AusDownloadFailed", sources.Count, lastError?.Message), lastError);
 
+        string? workspace = null;
         try
         {
             ct.ThrowIfCancellationRequested();
@@ -136,10 +142,11 @@ public class AppUpdateService : IAppUpdateService
                     throw new InvalidOperationException(L.Get("Svc_AusNoExe"));
             }
 
-            var stagingDir = Path.Combine(InstallDir, "update-staging");
-            if (Directory.Exists(stagingDir))
-                Directory.Delete(stagingDir, recursive: true);
-            Directory.CreateDirectory(stagingDir);
+            // 每次更新使用独立目录，payload 与更新器、备份互不混用。
+            var root = Path.Combine(InstallDir, StagingPrefix + Guid.NewGuid().ToString("N"));
+            if (Directory.Exists(root)) throw new IOException(L.Get("Svc_AusBadPath"));
+            workspace = Directory.CreateDirectory(root).FullName;
+            var stagingDir = Directory.CreateDirectory(Path.Combine(workspace, "payload")).FullName;
             using (var archive = ZipFile.OpenRead(downloadedZip))
             {
                 foreach (var entry in archive.Entries)
@@ -156,13 +163,13 @@ public class AppUpdateService : IAppUpdateService
                 }
             }
 
-            // 兼容带顶层目录的老包体布局：根下仅有一个子目录时下沉一层
-            var rootEntries = Directory.GetFileSystemEntries(stagingDir);
-            if (rootEntries.Length == 1 && Directory.Exists(rootEntries[0]))
-                stagingDir = rootEntries[0];
-
             status?.Report(L.Get("Svc_AusReady"));
-            return new StagedAppUpdate(stagingDir, InstallDir, exeName, check.LatestVersion.ToString(), isLoose);
+            return new StagedAppUpdate(workspace, InstallDir, exeName, check.LatestVersion.ToString(), isLoose);
+        }
+        catch
+        {
+            if (workspace != null) TryCleanup(workspace, requireCompleted: false);
+            throw;
         }
         finally
         {
@@ -172,12 +179,12 @@ public class AppUpdateService : IAppUpdateService
 
     public bool TryStartUpdater(StagedAppUpdate staged)
     {
+        var updaterDir = Path.Combine(staged.StagingDir, "updater");
+        if (Directory.Exists(updaterDir)) return false;
+        var started = false;
         try
         {
             // 每次释放全新的 Updater，与主程序版本同步
-            var updaterDir = Path.Combine(Path.GetTempPath(), "FluentSteamLuaUpdater");
-            if (Directory.Exists(updaterDir))
-                Directory.Delete(updaterDir, recursive: true);
             Directory.CreateDirectory(updaterDir);
 
             var assembly = Assembly.GetExecutingAssembly();
@@ -224,7 +231,9 @@ public class AppUpdateService : IAppUpdateService
             psi.ArgumentList.Add(staged.ExeName);
             psi.ArgumentList.Add("--version");
             psi.ArgumentList.Add(staged.Version);
-            Process.Start(psi)?.Dispose();
+            using var process = Process.Start(psi);
+            if (process == null) return false;
+            started = true;
             LogService.Info(L.Get("LogCat_Update"), L.Get("Svc_AusUpdaterStarted", staged.Version));
             return true;
         }
@@ -233,24 +242,48 @@ public class AppUpdateService : IAppUpdateService
             LogService.Warn(L.Get("LogCat_Update"), L.Get("Svc_AusUpdaterStartFailed", ex.Message));
             return false;
         }
+        finally
+        {
+            if (!started) TryCleanup(staged.StagingDir, requireCompleted: false);
+        }
     }
 
     public void CleanupLeftoverUpdateFiles()
     {
         try
         {
-            foreach (var dir in Directory.GetDirectories(InstallDir, "backup-*"))
+            foreach (var dir in Directory.EnumerateDirectories(InstallDir, StagingPrefix + "*"))
+                TryCleanup(dir, requireCompleted: true);
+        }
+        catch { }
+    }
+
+    private static void TryCleanup(string dir, bool requireCompleted)
+    {
+        try
+        {
+            var name = Path.GetFileName(dir);
+            var parent = Path.GetDirectoryName(dir);
+            if (!string.Equals(parent, Path.TrimEndingDirectorySeparator(InstallDir), StringComparison.OrdinalIgnoreCase)
+                || !name.StartsWith(StagingPrefix, StringComparison.Ordinal)
+                || name.Length != StagingPrefix.Length + 32
+                || !Guid.TryParseExact(name[StagingPrefix.Length..], "N", out _)
+                || (File.GetAttributes(dir) & FileAttributes.ReparsePoint) != 0) return;
+
+            // 启动时只清理更新器确认成功的本轮目录，保留活动或回滚失败的备份。
+            var marker = Path.Combine(dir, ".completed");
+            if (requireCompleted && (!File.Exists(marker) || File.ReadAllText(marker) != name)) return;
+            if (!requireCompleted && Directory.Exists(Path.Combine(dir, "backup"))) return;
+            foreach (var part in new[] { "payload", "updater", "backup" })
             {
-                try { Directory.Delete(dir, recursive: true); } catch { }
+                var child = Path.Combine(dir, part);
+                if (!Directory.Exists(child)) continue;
+                if ((File.GetAttributes(child) & FileAttributes.ReparsePoint) != 0) return;
+                Directory.Delete(child, recursive: true);
             }
-            foreach (var dir in Directory.GetDirectories(InstallDir, "update-staging*"))
-            {
-                try { Directory.Delete(dir, recursive: true); } catch { }
-            }
-            foreach (var file in Directory.GetFiles(Path.GetTempPath(), "FluentSteamLuaUpdate_*.zip"))
-            {
-                try { File.Delete(file); } catch { }
-            }
+            // 更新器尚未退出时保留标记，留待下次启动重试。
+            if (requireCompleted) File.Delete(marker);
+            Directory.Delete(dir);
         }
         catch { }
     }

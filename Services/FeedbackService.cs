@@ -37,24 +37,28 @@ public class FeedbackService : IFeedbackService
         _openSteamToolService = openSteamToolService;
     }
 
+    internal static string? GetTextError(string title, string body)
+    {
+        if (string.IsNullOrEmpty(title) || string.IsNullOrEmpty(body))
+            return L.Get("Svc_FbNoTitleBody");
+        if (title.Length > 100 || body.Length > 20000)
+            return L.Get("Svc_FbTooLong");
+        return null;
+    }
+
     public async Task SubmitAsync(string title, string body, string? contact, bool attachLog = false, IEnumerable<string>? attachmentPaths = null, CancellationToken ct = default)
     {
         title = title?.Trim() ?? string.Empty;
         body = body?.Trim() ?? string.Empty;
-        if (string.IsNullOrEmpty(title) || string.IsNullOrEmpty(body))
-            throw new InvalidOperationException(L.Get("Svc_FbNoTitleBody"));
-        if (title.Length > 100 || body.Length > 20000)
-            throw new InvalidOperationException(L.Get("Svc_FbTooLong"));
+        if (GetTextError(title, body) is { } error)
+            throw new InvalidOperationException(error);
 
         if (string.IsNullOrEmpty(ResendApiKey) || ResendApiKey == "MISSING")
             throw new InvalidOperationException(L.Get("Svc_FbNotConfigured"));
 
-        lock (_rateLock)
-        {
-            if (DateTime.UtcNow - _lastSubmitUtc < MinSubmitInterval)
-                throw new InvalidOperationException(L.Get("Svc_FbRateLimit"));
-            _lastSubmitUtc = DateTime.UtcNow;
-        }
+        CheckRateLimit(reserve: false);
+        var attachments = await BuildAttachmentsAsync(attachLog, attachmentPaths, ct);
+        CheckRateLimit(reserve: true);
 
         var version = Assembly.GetExecutingAssembly().GetName().Version;
         var versionText = version is not null ? $"{version.Major}.{version.Minor}.{version.Build}" : L.Get("Svc_FbUnknown");
@@ -77,37 +81,6 @@ public class FeedbackService : IFeedbackService
             kernelText = L.Get("Svc_FbUnknown");
         }
         var text = L.Get("Svc_FbMailBody", body, versionText, kernelText, Environment.OSVersion.VersionString, contactLine);
-
-        var attachments = new List<Dictionary<string, string>>();
-        if (attachLog)
-            attachments.Add(await BuildLogAttachmentAsync(ct));
-        var files = attachmentPaths?.Where(p => !string.IsNullOrWhiteSpace(p)).Distinct(StringComparer.OrdinalIgnoreCase).ToList()
-            ?? new List<string>();
-        foreach (var file in files)
-        {
-            if (!File.Exists(file))
-                throw new InvalidOperationException(L.Get("Svc_FbAttachMissing", Path.GetFileName(file)));
-            // 同日志：被其他进程写入中的文件，读时带 ReadWrite 共享
-            byte[] bytes;
-            try
-            {
-                await using var fs = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite, 4096, useAsync: true);
-                using var ms = new MemoryStream();
-                await fs.CopyToAsync(ms, ct);
-                bytes = ms.ToArray();
-            }
-            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
-            {
-                throw new InvalidOperationException(L.Get("Svc_FbAttachReadFailed", Path.GetFileName(file), ex.Message), ex);
-            }
-            attachments.Add(new Dictionary<string, string>
-            {
-                ["filename"] = Path.GetFileName(file),
-                ["content"] = Convert.ToBase64String(bytes),
-            });
-        }
-        if (attachments.Sum(a => (long)a["content"].Length) > MaxAttachmentsBytes)
-            throw new InvalidOperationException(L.Get("Svc_FbAttachTooBig"));
 
         var payload = new Dictionary<string, object>
         {
@@ -159,34 +132,86 @@ public class FeedbackService : IFeedbackService
         };
     }
 
-    // 运行日志整体打包；缺失、开关未开或单文件超限直接报错，引导先复现或精简附件
-    private static async Task<Dictionary<string, string>> BuildLogAttachmentAsync(CancellationToken ct)
+    // 读取附件前先快速检查，读取成功后再原子占用发送间隔。
+    private static void CheckRateLimit(bool reserve)
     {
-        var logPath = LogService.LogFilePath;
-        if (!LogService.IsEnabled || !File.Exists(logPath))
-            throw new InvalidOperationException(L.Get("Svc_FbLogMissing"));
-        // 日志正被本程序追加写入，读时必须带上 ReadWrite 共享，否则撞独占锁
-        byte[] bytes;
-        try
+        lock (_rateLock)
         {
-            await using var fs = new FileStream(logPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite, 4096, useAsync: true);
-            using var ms = new MemoryStream();
-            await fs.CopyToAsync(ms, ct);
-            bytes = ms.ToArray();
+            if (DateTime.UtcNow - _lastSubmitUtc < MinSubmitInterval)
+                throw new InvalidOperationException(L.Get("Svc_FbRateLimit"));
+            if (reserve) _lastSubmitUtc = DateTime.UtcNow;
         }
-        catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+    }
+
+    // 仅本地附件准备失败时允许回到原表单；此时尚未发送任何请求。
+    internal sealed class AttachmentException(string message, Exception? inner = null)
+        : InvalidOperationException(message, inner) { }
+
+    private static IEnumerable<(string Path, bool IsLog)> GetFiles(bool attachLog, IEnumerable<string> files)
+    {
+        if (attachLog) yield return (LogService.LogFilePath, true);
+        foreach (var file in files) yield return (file, false);
+    }
+
+    // 每份附件单独编码，末尾的填充也需逐份计算。
+    internal static (long Bytes, bool OverLimit) GetAttachmentSize(bool attachLog, IEnumerable<string> files)
+    {
+        long total = 0, remaining = MaxAttachmentsBytes;
+        foreach (var (path, isLog) in GetFiles(attachLog, files))
         {
-            throw new InvalidOperationException(L.Get("Svc_FbLogReadFailed", ex.Message), ex);
+            var info = new FileInfo(path);
+            if (isLog && (!LogService.IsEnabled || !info.Exists))
+                throw new AttachmentException(L.Get("Svc_FbLogMissing"));
+            if (!info.Exists)
+                throw new AttachmentException(L.Get("Svc_FbAttachMissing", info.Name));
+            var length = info.Length;
+            if (isLog && length == 0)
+                throw new AttachmentException(L.Get("Svc_FbLogEmpty"));
+            total += length;
+            remaining -= (length + 2) / 3 * 4;
         }
-        if (bytes.Length == 0)
-            throw new InvalidOperationException(L.Get("Svc_FbLogEmpty"));
-        if (bytes.Length > MaxAttachmentsBytes)
-            throw new InvalidOperationException(L.Get("Svc_FbLogTooBig"));
-        return new Dictionary<string, string>
+        return (total, remaining < 0);
+    }
+
+    private static async Task<List<Dictionary<string, string>>> BuildAttachmentsAsync(
+        bool attachLog, IEnumerable<string>? attachmentPaths, CancellationToken ct)
+    {
+        var files = attachmentPaths?.Where(p => !string.IsNullOrWhiteSpace(p)).Distinct(StringComparer.OrdinalIgnoreCase).ToList()
+            ?? new List<string>();
+        if (GetAttachmentSize(attachLog, files).OverLimit)
+            throw new AttachmentException(L.Get("Svc_FbAttachTooBig"));
+
+        var attachments = new List<Dictionary<string, string>>();
+        long remaining = MaxAttachmentsBytes;
+        foreach (var (path, isLog) in GetFiles(attachLog, files))
         {
-            ["filename"] = "app.log",
-            ["content"] = Convert.ToBase64String(bytes),
-        };
+            ct.ThrowIfCancellationRequested();
+            try
+            {
+                await using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite, 4096, useAsync: true);
+                // 只读取打开时的长度，避免日志持续追加导致读取无界增长。
+                var length = fs.Length;
+                if (length > remaining / 4 * 3)
+                    throw new AttachmentException(L.Get("Svc_FbAttachTooBig"));
+                if (isLog && length == 0)
+                    throw new AttachmentException(L.Get("Svc_FbLogEmpty"));
+                var bytes = new byte[(int)length];
+                await fs.ReadExactlyAsync(bytes, ct);
+                var content = Convert.ToBase64String(bytes);
+                remaining -= content.Length;
+                attachments.Add(new Dictionary<string, string>
+                {
+                    ["filename"] = isLog ? "app.log" : Path.GetFileName(path),
+                    ["content"] = content,
+                });
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+            {
+                throw new AttachmentException(isLog ? L.Get("Svc_FbLogReadFailed", ex.Message)
+                    : L.Get("Svc_FbAttachReadFailed", Path.GetFileName(path), ex.Message), ex);
+            }
+        }
+        return attachments;
     }
 
     private static string TryExtractMessage(string body)

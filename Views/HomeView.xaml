@@ -716,11 +716,18 @@
                     Visibility="{Binding Games.Count, Converter={StaticResource ZeroToVisibilityConverter}}">
             <ui:FontIcon Glyph="&#xE7F0;" FontSize="48" HorizontalAlignment="Center"
                          Foreground="{DynamicResource TextFillColorTertiaryBrush}"/>
-            <TextBlock Text="{l:Loc Home_EmptyTitle}" FontSize="18" HorizontalAlignment="Center" Margin="0,16,0,8"
-                       Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
-            <TextBlock Text="{l:Loc Home_EmptyDesc}" FontSize="13"
-                       HorizontalAlignment="Center"
-                       Foreground="{DynamicResource TextFillColorTertiaryBrush}"/>
+            <StackPanel Visibility="{Binding HasLibraryGames, Converter={StaticResource InvertedBoolToVisibilityConverter}}">
+                <TextBlock Text="{l:Loc Home_EmptyTitle}" FontSize="18" HorizontalAlignment="Center" Margin="0,16,0,8"
+                           Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+                <TextBlock Text="{l:Loc Home_EmptyDesc}" FontSize="13" HorizontalAlignment="Center"
+                           Foreground="{DynamicResource TextFillColorTertiaryBrush}"/>
+            </StackPanel>
+            <StackPanel Visibility="{Binding HasLibraryGames, Converter={StaticResource BoolToVisibilityConverter}}">
+                <TextBlock Text="{l:Loc Home_NoMatchTitle}" FontSize="18" HorizontalAlignment="Center" Margin="0,16,0,8"
+                           Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+                <TextBlock Text="{l:Loc Home_NoMatchDesc}" FontSize="13" HorizontalAlignment="Center"
+                           Foreground="{DynamicResource TextFillColorTertiaryBrush}"/>
+            </StackPanel>
         </StackPanel>
 
         </Grid>

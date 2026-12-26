@@ -87,7 +87,8 @@ public class SettingsService : ISettingsService
                     settings.DownloadMode = "DepotKey";
                 // 封面节点 Heybox 置顶：旧序号 1..4 → +1，旧 5（Heybox）→ 1，0 不变；
                 // 史前存档（无该键）当时 effective 值为旧默认 0，保持 0；幂等，下次 Save 落盘
-                if (!settings.CdnOrderMigrated)
+                if (doc.RootElement.ValueKind == JsonValueKind.Object &&
+                    (!settings.CdnOrderMigrated || !doc.RootElement.TryGetProperty(nameof(AppSettings.CdnOrderMigrated), out _)))
                 {
                     if (!doc.RootElement.TryGetProperty(nameof(AppSettings.SelectedCdnIndex), out _))
                         settings.SelectedCdnIndex = 0;

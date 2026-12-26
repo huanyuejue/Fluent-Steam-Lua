@@ -90,13 +90,15 @@ public partial class AppIdQueryViewModel : ObservableObject, IDisposable
                     .Where(g => !IsNonGameType(g.Type))
                     .ToList();
             }
-            catch (OperationCanceledException) { throw; }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
             catch (Exception ex)
             {
                 LogService.Warn(L.Get("LogCat_Crack"), L.Get("AppId_HeiHeFailed", ex.Message));
                 found = new List<HeiHeGame>();
             }
             // 商店兜底：中文区 + 英文区各一次
+            bool hasStoreResponse = false;
+            string? lastStoreError = null;
             if (found.Count == 0)
             {
                 foreach (var (cc, lang) in LocalizationService.IsTraditional(language)
@@ -109,10 +111,11 @@ public partial class AppIdQueryViewModel : ObservableObject, IDisposable
                     try
                     {
                         found = await SearchSteamStoreAsync(keyword, cc, lang, ct);
+                        hasStoreResponse = true;
                         if (found.Count > 0) break;
                     }
-                    catch (OperationCanceledException) { throw; }
-                    catch { }
+                    catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
+                    catch (Exception ex) { lastStoreError = ex.Message; }
                 }
                 // 商店结果无类型信息：批量问一次 appdetails，按 data.type 只留主游戏；查不到的不拦
                 await DropNonGamesByAppDetailsAsync(found, ct, language);
@@ -121,15 +124,18 @@ public partial class AppIdQueryViewModel : ObservableObject, IDisposable
             if (_disposed || languageVersion != _languageVersion) return;
             foreach (var g in found.Take(10))
                 Results.Add(g);
-            StatusMessage = Results.Count == 0 ? L.Get("AppId_NoMatch") : L.Get("AppId_FoundCount", Results.Count);
+            if (!hasStoreResponse && lastStoreError != null)
+                StatusMessage = L.Get("AppId_SearchFailed", lastStoreError);
+            else
+                StatusMessage = Results.Count == 0 ? L.Get("AppId_NoMatch") : L.Get("AppId_FoundCount", Results.Count);
         }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
             if (!_disposed && languageVersion == _languageVersion) StatusMessage = L.Get("AppId_SearchCancelled");
         }
         catch (Exception ex)
         {
-            StatusMessage = L.Get("AppId_SearchFailed", ex.Message);
+            if (!_disposed && languageVersion == _languageVersion) StatusMessage = L.Get("AppId_SearchFailed", ex.Message);
         }
         finally
         {
@@ -174,7 +180,7 @@ public partial class AppIdQueryViewModel : ObservableObject, IDisposable
                 if (type != null && !type.Equals("game", StringComparison.OrdinalIgnoreCase))
                     bad.Add(id);
             }
-            catch (OperationCanceledException) { throw; }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
             catch (Exception ex)
             {
                 LogService.Warn(L.Get("LogCat_Crack"), L.Get("AppId_ClassifyFailed", id, ex.Message));

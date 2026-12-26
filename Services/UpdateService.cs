@@ -92,10 +92,10 @@ public class UpdateService : IUpdateService
         return (loose, single);
     }
 
-    // 仅提取 "## 更新内容" 到首个分隔线之间的区域，跳过标题行
+    // 更新日志窗口直接渲染 Markdown，保留链接和图片地址
     private static string ExtractUpdateContent(string body, string? tag = null)
     {
-        return FormatPlainText(ReleaseNotesLocalization.Select(body, "Fluent-Steam-Lua", tag));
+        return ReleaseNotesLocalization.Select(body, "Fluent-Steam-Lua", tag);
     }
 
     // 去除 Markdown 标记，仅保留文字；列表项 "- / *" 转为 "•"
@@ -190,7 +190,11 @@ public class UpdateService : IUpdateService
     // 数字优先；数字相同则无后缀 < 有后缀（fix 包视为更新），都有后缀按字典序
     private static int CompareRelease((Version Numeric, string Suffix) a, (Version Numeric, string Suffix) b)
     {
-        var c = a.Numeric.CompareTo(b.Numeric);
+        // 三段发布标签缺少的修订号为 -1，比较时应与程序集的 .0 等价。
+        static Version WithRevision(Version v) => v.Build >= 0 && v.Revision < 0
+            ? new Version(v.Major, v.Minor, v.Build, 0) : v;
+
+        var c = WithRevision(a.Numeric).CompareTo(WithRevision(b.Numeric));
         if (c != 0) return c;
         if (a.Suffix == b.Suffix) return 0;
         if (a.Suffix.Length == 0) return -1;

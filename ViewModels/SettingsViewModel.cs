@@ -432,6 +432,8 @@ public partial class SettingsViewModel : ObservableObject, IDisposable
 
     partial void OnAutoFetchCoversChanged(bool value)
     {
+        // 初始化和外部同步只更新绑定，避免重复保存。
+        if (_settings.AutoFetchCovers == value) return;
         _settings.AutoFetchCovers = value;
         _settingsService.Save(_settings);
         StatusMessage = value ? L.Get("Settings_CoversOn") : L.Get("Settings_CoversOff");
@@ -1370,9 +1372,17 @@ public partial class SettingsViewModel : ObservableObject, IDisposable
             LogService.Info(L.Get("LogCat_Settings"), StatusMessage);
     }
 
-    // 启动时的 IP 地区自动选择会从外部写回设置：把新值同步到设置页下拉框
     private void OnExternalSettingsChanged(AppSettings settings)
     {
+        // 其他页面已保存的偏好要同步到缓存，避免下次保存设置时覆盖。
+        _settings.SelectedViewMode = settings.SelectedViewMode;
+        _settings.AchievementViewMode = settings.AchievementViewMode;
+        _settings.CoverFetchAsked = settings.CoverFetchAsked;
+        _settings.CloudBackupConfirmed = settings.CloudBackupConfirmed;
+        _settings.AutoFetchCovers = settings.AutoFetchCovers;
+        AutoFetchCovers = settings.AutoFetchCovers;
+
+        // 启动时的 IP 地区自动选择会从外部写回设置：把新值同步到设置页下拉框
         if (settings.ManifestMirror == _settings.ManifestMirror) return;
         // 只接受合法选项（direct 或已知镜像主机），其它值不往界面上放
         if (GitHubMirror.NormalizePreferredHost(settings.ManifestMirror) != settings.ManifestMirror) return;

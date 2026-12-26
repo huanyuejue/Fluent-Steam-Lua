@@ -30,7 +30,8 @@ public static class MarkdownRenderer
     // iNKORE 的 ScrollViewer 是覆盖式滚动条（滚动条浮在内容上，宽 12），右侧要留出这块余量，
     // 靠文档的 PagePadding 让文字提前换行；给控件加 Margin 只会整体缩窄，文字照样被盖住
     public const double ScrollBarGutter = 20;
-    private static readonly Regex LinkRegex = new(@"\[([^\]]+)\]\(([^)]+)\)", RegexOptions.Compiled);
+    // 链接地址中允许成对的括号，如 Steam_(software)，外层右括号才结束链接。
+    private static readonly Regex LinkRegex = new(@"\[([^\]]+)\]\(((?:[^()\r\n]|\([^()\r\n]*\))+)\)", RegexOptions.Compiled);
     private static readonly Regex BoldRegex = new(@"\*\*([^*]+)\*\*", RegexOptions.Compiled);
     private static readonly Regex CodeRegex = new(@"`([^`]+)`", RegexOptions.Compiled);
     private static readonly Regex UrlRegex = new(@"https?://[^\s<>""']+", RegexOptions.Compiled);
