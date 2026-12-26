@@ -2399,5 +2399,10 @@
   "Cloud_Steam760_Deleting": "Deleting {0}…",
   "Cloud_Steam760_Deleted": "Deleted {0}",
   "Cloud_Steam760_DeletedGame": "Deleted the cloud saves for AppID {0}",
-  "Cloud_Steam760_DeleteFailed": "Delete failed: {0}"
+  "Cloud_Steam760_DeleteFailed": "Delete failed: {0}",
+  "Cloud_VcRuntimeMissing": "A usable Microsoft Visual C++ Runtime (x64, {0} or later) was not found; cloud save redirection needs it to work",
+  "Cloud_VcRuntimeInstalled": "Microsoft Visual C++ Runtime is installed ({0})",
+  "Cloud_VcRuntimeInstall": "Download and install",
+  "Cloud_VcRuntimeOpenFailed": "Could not open the VC++ Runtime download link: {0}",
+  "Cloud_LogVcRuntimeOpenFailed": "Failed to open the VC++ Runtime download link: {0}"
 }

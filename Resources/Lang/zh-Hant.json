@@ -2399,5 +2399,10 @@
   "Cloud_Steam760_Deleting": "正在刪除 {0}…",
   "Cloud_Steam760_Deleted": "已刪除 {0}",
   "Cloud_Steam760_DeletedGame": "已刪除 AppID {0} 的雲端存檔",
-  "Cloud_Steam760_DeleteFailed": "刪除失敗：{0}"
+  "Cloud_Steam760_DeleteFailed": "刪除失敗：{0}",
+  "Cloud_VcRuntimeMissing": "未檢測到可用的 Microsoft Visual C++ 運行庫（x64，需 {0} 或更高版本），雲存檔重定向需要它才能正常工作",
+  "Cloud_VcRuntimeInstalled": "已安裝 Microsoft Visual C++ 運行庫（{0}）",
+  "Cloud_VcRuntimeInstall": "下載並安裝",
+  "Cloud_VcRuntimeOpenFailed": "無法打開 VC++ 運行庫下載鏈接：{0}",
+  "Cloud_LogVcRuntimeOpenFailed": "打開 VC++ 運行庫下載鏈接失敗: {0}"
 }

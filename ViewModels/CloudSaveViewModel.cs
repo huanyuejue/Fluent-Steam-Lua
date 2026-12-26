@@ -98,6 +98,21 @@ public partial class CloudSaveViewModel : ObservableObject, IDisposable
     [ObservableProperty]
     private string _cloudDllOutdatedText = "";
 
+    // VC++ 运行库检查结果：检测本身只在进程内做一次（缓存在 VcRuntimeChecker），
+    // 这里记下本次结果供文案刷新；缺失时在页面顶部显示黄色提示并给出微软官方下载按钮
+    private VcRuntimeChecker.VcRuntimeInfo? _vcRuntimeInfo;
+
+    [ObservableProperty]
+    private bool _isVcRuntimeMissing;
+
+    [ObservableProperty]
+    private string _vcRuntimeStatusText = "";
+
+    // 已安装时拼在顶部「注意」那句后面（带分隔符），缺失时为空，由黄色提示条说明
+    public string VcRuntimeDescSuffix => _vcRuntimeInfo?.Installed == true
+        ? " · " + VcRuntimeStatusText
+        : "";
+
     // 页面底部通用提示：操作结果统一走这里，3 秒后自动消失（与其他页面一致）
     [ObservableProperty]
     private string _statusMessage = "";
@@ -152,6 +167,7 @@ public partial class CloudSaveViewModel : ObservableObject, IDisposable
         RefreshProviderStatus();
         SetIdleListHint();
         RefreshCloudDllState();
+        if (_vcRuntimeInfo != null) RefreshVcRuntimeText();
         if (SelectedProvider == "steam760")
             _ = RefreshSteam760QuotaAsync(CancellationToken.None);
         foreach (var g in RedirectedGames) g.RefreshLocalizedTexts();
@@ -160,7 +176,44 @@ public partial class CloudSaveViewModel : ObservableObject, IDisposable
         _ = RefreshMissingInfoAsync(games);
     }
 
-    public void OnNavigatedTo() => _ = RefreshAsync();
+    public void OnNavigatedTo()
+    {
+        EnsureVcRuntimeChecked();
+        _ = RefreshAsync();
+    }
+
+    // VC++ 运行库只在进程内首次进页面时检查一次（读注册表很快，同步做即可）；
+    // 重进页面只沿用结果，语言切换也只重算文案
+    private void EnsureVcRuntimeChecked()
+    {
+        _vcRuntimeInfo ??= VcRuntimeChecker.CheckOnce();
+        RefreshVcRuntimeText();
+    }
+
+    private void RefreshVcRuntimeText()
+    {
+        var installed = _vcRuntimeInfo?.Installed == true;
+        IsVcRuntimeMissing = !installed;
+        VcRuntimeStatusText = installed
+            ? L.Get("Cloud_VcRuntimeInstalled", _vcRuntimeInfo!.Version.TrimStart('v', 'V'))
+            : L.Get("Cloud_VcRuntimeMissing", VcRuntimeChecker.MinimumVersion);
+        OnPropertyChanged(nameof(VcRuntimeDescSuffix));
+    }
+
+    // 一键去微软官方下载 Microsoft Visual C++ 2015-2022 Redistributable (x64)
+    [RelayCommand]
+    private void InstallVcRuntime()
+    {
+        try
+        {
+            Process.Start(new ProcessStartInfo(VcRuntimeChecker.DownloadUrl) { UseShellExecute = true });
+        }
+        catch (Exception ex)
+        {
+            StatusMessage = L.Get("Cloud_VcRuntimeOpenFailed", ex.Message);
+            LogService.Warn(L.Get("LogCat_Cloud"), L.Get("Cloud_LogVcRuntimeOpenFailed", ex.Message));
+        }
+    }
 
     [RelayCommand]
     private async Task RefreshAsync()

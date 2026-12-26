@@ -178,10 +178,36 @@
                 <TextBlock Text="{l:Loc Cloud_Desc2}"
                            FontSize="12" TextWrapping="Wrap"
                            Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
-                <TextBlock Text="{l:Loc Cloud_Desc3}"
-                           FontSize="12" TextWrapping="Wrap"
-                           Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+                <TextBlock FontSize="12" TextWrapping="Wrap"
+                           Foreground="{DynamicResource TextFillColorSecondaryBrush}">
+                    <Run Text="{l:Loc Cloud_Desc3}"/><Run Text="{Binding VcRuntimeDescSuffix, Mode=OneWay}"/>
+                </TextBlock>
             </StackPanel>
+
+            <!-- VC++ 运行库检查：cloud_redirect.dll 动态链接 VC++ 运行库，缺失时给出微软官方下载入口 -->
+            <Border Margin="0,0,0,8" Padding="12,8" CornerRadius="8"
+                    Background="{DynamicResource SystemFillColorCautionBackgroundBrush}"
+                    Visibility="{Binding IsVcRuntimeMissing, Converter={StaticResource BoolToVisibilityConverter}}">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <ui:FontIcon Grid.Column="0" Glyph="&#xE7BA;" FontSize="14" Margin="0,0,8,0" VerticalAlignment="Top"
+                                 Foreground="{DynamicResource SystemFillColorCautionBrush}"/>
+                    <TextBlock Grid.Column="1" Text="{Binding VcRuntimeStatusText}" FontSize="12" TextWrapping="Wrap"
+                               VerticalAlignment="Center"
+                               Foreground="{DynamicResource SystemFillColorCautionBrush}"/>
+                    <Button Grid.Column="2" Content="{l:Loc Cloud_VcRuntimeInstall}"
+                            Command="{Binding InstallVcRuntimeCommand}"
+                            Padding="12,4" Margin="12,0,0,0" VerticalAlignment="Center">
+                        <Button.Background>
+                            <SolidColorBrush Color="{DynamicResource ControlFillColorDefault}" Opacity="0.45"/>
+                        </Button.Background>
+                    </Button>
+                </Grid>
+            </Border>
 
             <ui:SettingsCard Header="{l:Loc Cloud_Header}" Margin="0,0,0,8"
                              Description="{l:Loc Cloud_HeaderDesc}"
