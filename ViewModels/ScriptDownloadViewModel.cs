@@ -724,6 +724,7 @@ public partial class ScriptDownloadViewModel : ObservableObject, IDisposable
             if (items.GetArrayLength() == 0)
                 continue;
 
+            var startIndex = SearchResults.Count;
             int count = Math.Min(items.GetArrayLength(), 10);
             for (int i = 0; i < count; i++)
             {
@@ -754,6 +755,9 @@ public partial class ScriptDownloadViewModel : ObservableObject, IDisposable
                     CoverCandidates(appId, coverUrl)));
             }
 
+            // storesearch 的结果没有发售日期，按 AppID 再向 appdetails 要一份
+            await FillStoreSearchReleaseDatesAsync(startIndex, count, lang, ct);
+
             AddLog(L.Get("Ruku_MatchCount", count));
             StatusMessage = L.Get("Ruku_MatchCount", count);
             return;
@@ -761,6 +765,57 @@ public partial class ScriptDownloadViewModel : ObservableObject, IDisposable
 
         AddLog(L.Get("Ruku_NoMatch"));
         StatusMessage = L.Get("Ruku_NoMatch");
+    }
+
+    // storesearch 结果只有名字/封面/价格，发售日期要按 AppID 单独向 appdetails 只取 release_date。
+    // 并发补齐，语言跟随本次 storesearch 命中的 locale（日期格式与名称语言一致）；
+    // 单条失败只丢这一条的日期（副标题就只显示 AppID），不影响整批结果
+    private async Task FillStoreSearchReleaseDatesAsync(int startIndex, int count, string lang, CancellationToken ct)
+    {
+        if (count <= 0) return;
+        var appIds = new int[count];
+        for (var i = 0; i < count; i++) appIds[i] = SearchResults[startIndex + i].AppId;
+
+        var dates = new string?[count];
+        var options = new ParallelOptions { MaxDegreeOfParallelism = 10, CancellationToken = ct };
+        await Parallel.ForEachAsync(Enumerable.Range(0, count), options, async (i, token) =>
+        {
+            try
+            {
+                var appId = appIds[i];
+                var url = $"https://store.steampowered.com/api/appdetails?appids={appId}&l={lang}&filters=release_date";
+                var json = await _httpClientProvider.SendWithProxyRetryAsync(
+                    $"script-steam-store-{lang}",
+                    TimeSpan.FromSeconds(4),
+                    client => client.GetStringAsync(url, token),
+                    client => ConfigureSteamStoreHeaders(client, lang),
+                    maxAttempts: 1);
+                using var doc = JsonDocument.Parse(json);
+                if (doc.RootElement.TryGetProperty(appId.ToString(), out var entry)
+                    && entry.TryGetProperty("data", out var data)
+                    && data.TryGetProperty("release_date", out var rd)
+                    && rd.ValueKind == JsonValueKind.Object
+                    && rd.TryGetProperty("date", out var dt)
+                    && dt.ValueKind == JsonValueKind.String)
+                    dates[i] = (dt.GetString() ?? "").Trim();
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch
+            {
+                // 单条查询失败就保持无日期
+            }
+        });
+
+        for (var i = 0; i < count; i++)
+        {
+            if (string.IsNullOrEmpty(dates[i])) continue;
+            var index = startIndex + i;
+            if (index < SearchResults.Count && SearchResults[index].AppId == appIds[i])
+                SearchResults[index] = SearchResults[index] with { ReleaseDate = dates[i]! };
+        }
     }
 
     [RelayCommand]

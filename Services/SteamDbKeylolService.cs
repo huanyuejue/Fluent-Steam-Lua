@@ -63,7 +63,7 @@ public static class SteamDbKeylolService
             if (string.IsNullOrWhiteSpace(name) || !seen.Add(appId))
                 continue;
 
-            // 结果表只有名称与价格，发布日期留空（界面不展示该字段时不阻塞入库）
+            // 结果表只有名称与价格，封面与发售日期由后面的小黑盒详情补齐
             result.Add(new HeiHeGame(appId, name, "", [], "", type));
         }
 
@@ -79,28 +79,31 @@ public static class SteamDbKeylolService
             .ToList();
 
         // Steam 的旧封面地址（/steam/apps/{id}/header.jpg）对新游戏已 404，真实地址带
-        // 内容哈希子目录。小黑盒详情返回的 image 已处理新老格式，用它补封面；
+        // 内容哈希子目录。小黑盒详情返回的 image 已处理新老格式，用它补封面，同时补发售日期；
         // 查不到就留空，让界面回退到占位图，不阻塞搜索
-        await FillCoversAsync(picked, ct);
+        await FillDetailsAsync(picked, ct);
         return picked;
     }
 
-    // 并发补封面：小黑盒详情按 AppID 查，返回的 image 是新老格式通用的完整地址。
+    // 并发补封面与发售日期：小黑盒详情按 AppID 查，返回的 image 是新老格式通用的完整地址，
+    // 顺带带回发售日期（搜索站点自己的结果行里没有这两项）。
     // 并发写 List 的索引器不安全，先落到同长度的数组再整体回填；
-    // 单个失败只丢这一条的封面，不影响整批
-    private static async Task FillCoversAsync(List<HeiHeGame> games, CancellationToken ct)
+    // 单个失败只丢这一条的封面和日期，不影响整批
+    private static async Task FillDetailsAsync(List<HeiHeGame> games, CancellationToken ct)
     {
         if (games.Count == 0) return;
 
         var covers = new string?[games.Count];
+        var releases = new string?[games.Count];
         var options = new ParallelOptions { MaxDegreeOfParallelism = 5, CancellationToken = ct };
         await Parallel.ForEachAsync(Enumerable.Range(0, games.Count), options, async (i, token) =>
         {
             try
             {
-                var (_, cover, _) = await XiaoHeiHeService.GetGameDetailAsync(games[i].AppId, token)
+                var (_, cover, release) = await XiaoHeiHeService.GetGameDetailAsync(games[i].AppId, token)
                     .ConfigureAwait(false);
                 covers[i] = cover;
+                releases[i] = release;
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
@@ -113,8 +116,17 @@ public static class SteamDbKeylolService
         }).ConfigureAwait(false);
 
         for (var i = 0; i < games.Count; i++)
-            if (!string.IsNullOrWhiteSpace(covers[i]))
-                games[i] = games[i] with { CoverUrl = covers[i]!, CoverCandidates = [covers[i]!] };
+        {
+            var cover = covers[i];
+            var release = releases[i];
+            if (string.IsNullOrWhiteSpace(cover) && string.IsNullOrWhiteSpace(release)) continue;
+            games[i] = games[i] with
+            {
+                CoverUrl = string.IsNullOrWhiteSpace(cover) ? games[i].CoverUrl : cover!,
+                CoverCandidates = string.IsNullOrWhiteSpace(cover) ? games[i].CoverCandidates : [cover!],
+                ReleaseDate = string.IsNullOrWhiteSpace(release) ? games[i].ReleaseDate : release!,
+            };
+        }
     }
 
     // 名字与关键词的关系分级：0 前缀命中，1 包含，2 无关。分级内保持站点原序
