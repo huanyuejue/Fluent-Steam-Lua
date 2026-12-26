@@ -32,18 +32,22 @@ public partial class HomeView : UserControl
                 oldVm.PropertyChanged -= OnViewModelPropertyChanged;
             if (e.NewValue is MainViewModel newVm)
                 newVm.PropertyChanged += OnViewModelPropertyChanged;
+            ResetPagination();
         };
     }
+
+    private System.Windows.Controls.ScrollViewer? VisibleGamesViewer =>
+        CardScrollViewer.IsVisible ? CardScrollViewer :
+        ListScrollViewer.IsVisible ? ListScrollViewer :
+        TableScrollViewer.IsVisible ? TableScrollViewer : null;
 
     // 筛选/排序/搜索整体替换列表时，给当前可见视图播一次短淡入；
     // 分页追加走 Add 不经过这里，不会打断滚动
     private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
         if (e.PropertyName != nameof(MainViewModel.Games)) return;
-        FrameworkElement? target = null;
-        if (CardScrollViewer.IsVisible) target = CardScrollViewer;
-        else if (ListScrollViewer.IsVisible) target = ListScrollViewer;
-        else if (TableScrollViewer.IsVisible) target = TableScrollViewer;
+        ResetPagination();
+        var target = VisibleGamesViewer;
         if (target == null) return;
         target.Opacity = 0;
         target.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(150))
@@ -80,6 +84,7 @@ public partial class HomeView : UserControl
     private void ViewModeContainer_IsVisibleChanged(object sender, DependencyPropertyChangedEventArgs e)
     {
         if (sender is not FrameworkElement fe || e.NewValue is not true) return;
+        QueueFillRecheck();
         fe.Opacity = 0;
         var animation = new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(250))
         {
@@ -99,6 +104,13 @@ public partial class HomeView : UserControl
     private void GamesScrollViewer_ScrollChanged(object sender, ScrollChangedEventArgs e)
     {
         if (sender is not System.Windows.Controls.ScrollViewer sv) return;
+        // 卡片换列后总高度可能变小，旧宽度下的追加记录不再适用。
+        if (sv == CardScrollViewer && e.OriginalSource == sv && e.ViewportWidthChange != 0)
+        {
+            KeepCurrentOffset(sv);
+            _appendGates.Remove(sv);
+            QueueFillRecheck();
+        }
         if (sv.ScrollableHeight <= 0)
         {
             TryFillViewport(sender);
@@ -112,7 +124,7 @@ public partial class HomeView : UserControl
     {
         if (sender is not System.Windows.Controls.ScrollViewer sv) return;
         if (!sv.IsVisible || sv.ViewportWidth <= 0 || sv.ViewportHeight <= 0) return;
-        if (sv.ScrollableHeight > 0) return;
+        if (sv.VerticalOffset < sv.ScrollableHeight) return;
         TryAppendGames(sender);
     }
 
@@ -128,15 +140,12 @@ public partial class HomeView : UserControl
     {
         if (sender is not System.Windows.Controls.ScrollViewer sv) return;
         if (DataContext is not MainViewModel vm) return;
-        // 非当前模式的视图不参与追加（切页/启动瞬间的过期读数到此为止），排一次后台复核防饿死；
+        // 非当前模式的视图不参与追加，切换后的可见视图会单独复核；
         // 模式名对不上已知三态时直接放行，避免手改配置文件导致永久空白
         if (sender is FrameworkElement fe && fe.Tag is string tag
             && IsKnownViewMode(tag) && IsKnownViewMode(vm.SelectedViewMode)
             && !string.Equals(tag, vm.SelectedViewMode, StringComparison.Ordinal))
-        {
-            QueueFillRecheck(sender);
             return;
-        }
         _appendGates.TryGetValue(sender, out var gate);
         if (vm.Games.Count < gate.Count)
             gate = (double.MinValue, vm.Games.Count);
@@ -145,14 +154,31 @@ public partial class HomeView : UserControl
         _appendGates[sender] = (sv.ExtentHeight, vm.Games.Count);
     }
 
-    private void QueueFillRecheck(object sender)
+    // WPF 会保留 Ctrl+End 或超出新底部的旧滚动目标，追加时会一直追到该位置。
+    private static void KeepCurrentOffset(System.Windows.Controls.ScrollViewer sv)
+    {
+        if (sv.IsLoaded && sv.VerticalOffset >= sv.ScrollableHeight)
+            sv.ScrollToVerticalOffset(sv.VerticalOffset);
+    }
+
+    private void ResetPagination()
+    {
+        KeepCurrentOffset(CardScrollViewer);
+        KeepCurrentOffset(ListScrollViewer);
+        KeepCurrentOffset(TableScrollViewer);
+        // 新结果的首屏可能和旧结果等高，布局不会再触发 ScrollChanged。
+        _appendGates.Clear();
+        QueueFillRecheck();
+    }
+
+    private void QueueFillRecheck()
     {
         if (_fillRecheckQueued) return;
         _fillRecheckQueued = true;
         Dispatcher.BeginInvoke(() =>
         {
             _fillRecheckQueued = false;
-            TryFillViewport(sender);
+            if (VisibleGamesViewer is { } sv) TryFillViewport(sv);
         }, System.Windows.Threading.DispatcherPriority.Background);
     }
 

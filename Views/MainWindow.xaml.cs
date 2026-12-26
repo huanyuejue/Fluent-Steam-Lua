@@ -200,8 +200,9 @@ public partial class MainWindow : Window
         catch { }
     }
 
-    private void RestoreFromTray()
+    internal void RestoreFromTray()
     {
+        if (_exitRequested) return;
         Show();
         if (WindowState == WindowState.Minimized)
             WindowState = WindowState.Normal;
@@ -866,9 +867,11 @@ public partial class MainWindow : Window
 
     private async void SteamFab_MouseLeftButtonUp(object sender, MouseButtonEventArgs e)
     {
+        // 释放捕获会同步触发 LostMouseCapture 并重置拖动标记。
+        var wasDragging = _isDragging;
         SteamFab.ReleaseMouseCapture();
 
-        if (!_isDragging)
+        if (!wasDragging)
         {
             var show = SteamPanel.Visibility != Visibility.Visible;
             if (show)

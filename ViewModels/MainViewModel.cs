@@ -36,7 +36,10 @@ namespace SteamLuaManager.ViewModels;
 	private DispatcherTimer? _searchDebounceTimer;
 
 	[ObservableProperty]
+	[NotifyPropertyChangedFor(nameof(HasLibraryGames))]
 	private ObservableCollection<GameInfo> _games = new();
+
+	public bool HasLibraryGames => _allGames.Count > 0;
 
 	[ObservableProperty]
 	private string _searchText = string.Empty;
@@ -133,7 +136,7 @@ namespace SteamLuaManager.ViewModels;
 			_batchSelecting = true;
 			try
 			{
-				foreach (var game in _filteredCache)
+				foreach (var game in _allGames)
 					game.IsSelected = false;
 			}
 			finally { _batchSelecting = false; }
@@ -151,25 +154,27 @@ namespace SteamLuaManager.ViewModels;
 	// 手动勾选 CheckBox 只改 GameInfo 不经过 VM，订阅选中变化实时刷新计数；
 	// 批量设置时屏蔽事件逐条触发（千级库 O(N²)），末尾手动 Notify 一次
 	private bool _batchSelecting;
+	private bool _gameNamesChanged;
 
 	private void ResubscribeSelectionTracking(List<GameInfo> oldGames, List<GameInfo> newGames)
 	{
 		if (!ReferenceEquals(oldGames, newGames))
 		{
 			foreach (var g in oldGames)
-				g.PropertyChanged -= OnGameIsSelectedChanged;
+				g.PropertyChanged -= OnGamePropertyChanged;
 		}
 		foreach (var g in newGames)
 		{
-			g.PropertyChanged -= OnGameIsSelectedChanged;
-			g.PropertyChanged += OnGameIsSelectedChanged;
+			g.PropertyChanged -= OnGamePropertyChanged;
+			g.PropertyChanged += OnGamePropertyChanged;
 		}
 	}
 
-	private void OnGameIsSelectedChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+	private void OnGamePropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
 	{
-		if (_batchSelecting) return;
-		if (e.PropertyName == nameof(GameInfo.IsSelected))
+		if (e.PropertyName == nameof(GameInfo.GameName))
+			_gameNamesChanged = true;
+		else if (!_batchSelecting && e.PropertyName == nameof(GameInfo.IsSelected))
 			NotifySelectionChanged();
 	}
 
@@ -392,7 +397,6 @@ namespace SteamLuaManager.ViewModels;
 					game.Token = refreshed.Token;
 				}
 			}
-			// 不重建分页（回填走绑定逐项更新），仅刷新计数
 			UpdateStatus();
 		}
 		catch (OperationCanceledException) { }
@@ -407,6 +411,7 @@ namespace SteamLuaManager.ViewModels;
 				StopProgressTimer();
 				IsRefreshSlow = false;
 				RefreshProgressText = wasCancelled ? L.Get("Home_FetchCancelled") : L.Get("Home_FetchedTotal", _allGames.Count);
+				await ReapplyNameFilterAsync();
 			}
 		}
 	}
@@ -541,10 +546,17 @@ namespace SteamLuaManager.ViewModels;
 	private CancellationTokenSource? _filterCts;
 	private int _filterVersion;
 
+	// 一批名称回填结束（含手动停止）后只重算一次，保留已展开的页数。
+	private Task ReapplyNameFilterAsync() =>
+		_gameNamesChanged && _filterCts != null &&
+		(SelectedSortOption is "NameAsc" or "NameDesc" || !string.IsNullOrWhiteSpace(SearchText))
+			? ApplyFilterAsync(preservePage: true) : Task.CompletedTask;
+
 	// 过滤排序放池线程：快照参数+版本号+源引用三重 guard，过期结果直接丢弃；
 	// 集合替换与状态通知仍回 UI 线程，GameInfo 跨线程读与现有后台回填一致
-	private async Task ApplyFilterAsync()
+	private async Task ApplyFilterAsync(bool preservePage = false)
 	{
+		_gameNamesChanged = false;
 		var version = Interlocked.Increment(ref _filterVersion);
 		_filterCts?.Cancel();
 		_filterCts?.Dispose();
@@ -591,7 +603,8 @@ namespace SteamLuaManager.ViewModels;
 		catch (OperationCanceledException) { return; }
 		if (version != _filterVersion || !ReferenceEquals(_allGames, source)) return;
 		_filteredCache = filtered;
-		Games = new ObservableCollection<GameInfo>(_filteredCache.Take(GamesPageSize));
+		var count = preservePage ? Math.Max(Games.Count, GamesPageSize) : GamesPageSize;
+		Games = new ObservableCollection<GameInfo>(_filteredCache.Take(count));
 		NotifySelectionChanged();
 		UpdateStatus();
 	}
@@ -867,8 +880,12 @@ namespace SteamLuaManager.ViewModels;
 	{
 		if (game == null) return;
 		game.IsLoading = true;
-		await _steamApiService.RefreshSingleGameAsync(game);
-		game.IsLoading = false;
+		try { await _steamApiService.RefreshSingleGameAsync(game); }
+		finally
+		{
+			game.IsLoading = false;
+			if (_allGames.Contains(game)) await ReapplyNameFilterAsync();
+		}
 	}
 
 	[RelayCommand]

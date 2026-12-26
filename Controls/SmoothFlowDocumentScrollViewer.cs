@@ -69,12 +69,12 @@ public class SmoothFlowDocumentScrollViewer : FlowDocumentScrollViewer
 
         var current = _animating ? _targetOffset : host.VerticalOffset;
         _targetOffset = Math.Clamp(current + deltaPixels, 0, host.ScrollableHeight);
-        StartAnimation();
+        StartAnimation(host.VerticalOffset);
     }
 
-    private void StartAnimation()
+    private void StartAnimation(double from)
     {
-        var anim = new DoubleAnimation(_targetOffset, TimeSpan.FromMilliseconds(AnimationDurationMs))
+        var anim = new DoubleAnimation(from, _targetOffset, TimeSpan.FromMilliseconds(AnimationDurationMs))
         {
             EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
         };
@@ -93,6 +93,8 @@ public class SmoothFlowDocumentScrollViewer : FlowDocumentScrollViewer
         // （拖动滚动条等），打断动画并同步目标，避免下次滚轮跳变
         if (_animating && _contentHost != null && Math.Abs(_contentHost.VerticalOffset - _lastAnimatedValue) > 1.5)
         {
+            // 移除动画会恢复属性基值，先同步到用户手动滚动的位置。
+            SetValue(AnimatedOffsetProperty, _contentHost.VerticalOffset);
             BeginAnimation(AnimatedOffsetProperty, null);
             _animating = false;
             _targetOffset = _contentHost.VerticalOffset;

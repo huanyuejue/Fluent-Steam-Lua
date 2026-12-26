@@ -4,7 +4,6 @@ using System.Windows.Controls.Primitives;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Diagnostics;
-using System.Runtime.InteropServices;
 using System.Threading;
 using CommunityToolkit.Mvvm.Messaging;
 using iNKORE.UI.WPF.Modern;
@@ -27,22 +26,7 @@ public partial class App : Application
     /// <summary>单实例互斥量名称（fix 在 worker 子进程逻辑之后）。</summary>
     private const string SingleInstanceMutexName = "FluentSteamLuaManager_SingleInstance";
 
-    [DllImport("user32.dll")]
-    private static extern bool SetForegroundWindow(IntPtr hWnd);
-
-    [DllImport("user32.dll")]
-    private static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
-
-    private delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);
-
-    [DllImport("user32.dll")]
-    private static extern bool EnumWindows(EnumWindowsProc lpEnumFunc, IntPtr lParam);
-
-    [DllImport("user32.dll", CharSet = CharSet.Auto)]
-    private static extern int GetWindowText(IntPtr hWnd, System.Text.StringBuilder lpString, int nMaxCount);
-
-    [DllImport("user32.dll")]
-    private static extern bool IsWindowVisible(IntPtr hWnd);
+    private const string ActivationEventName = SingleInstanceMutexName + "_Activate";
 
     private static ApplicationTheme GetSystemTheme()
     {
@@ -140,6 +124,7 @@ public partial class App : Application
         var mutex = new Mutex(true, SingleInstanceMutexName, out var createdNew);
         if (!createdNew)
         {
+            mutex.Dispose();
             ActivateExistingInstance();
             System.Windows.MessageBox.Show(L.Get("App_AlreadyRunning"),
                 L.Get("App_Title"),
@@ -218,6 +203,8 @@ public partial class App : Application
             }
         }
 
+        ListenForActivation(mainWindow);
+
         // 启动时按出口 IP 所在地区自动选镜像加速源：大陆→gh-proxy.com，其它→直连
         _ = ApplyRegionMirrorAsync(settingsService);
 
@@ -254,37 +241,45 @@ public partial class App : Application
         base.OnStartup(e);
     }
 
-    // 主窗口标题带内核状态后缀（"标题 - 状态"），精确匹配拿不到窗口；
-    // 这里按标题前缀遍历顶层窗口，中英文两种标题都能命中
+    // 通知持有互斥量的实例自行恢复主窗口，兼容托盘隐藏和标题变化。
     private static void ActivateExistingInstance()
     {
         try
         {
-            var title = L.Get("App_Title");
-            var legacyTitle = "Fluent Steam Lua 管理工具";
-            var hwnd = FindWindowByTitlePrefix(title);
-            if (hwnd == IntPtr.Zero && !title.Equals(legacyTitle, StringComparison.Ordinal))
-                hwnd = FindWindowByTitlePrefix(legacyTitle);
-            if (hwnd == IntPtr.Zero) return;
-            ShowWindow(hwnd, 9); // SW_RESTORE
-            SetForegroundWindow(hwnd);
+            if (EventWaitHandle.TryOpenExisting(ActivationEventName, out var signal))
+            {
+                using (signal)
+                    signal.Set();
+            }
         }
         catch { }
     }
 
-    private static IntPtr FindWindowByTitlePrefix(string prefix)
+    private static void ListenForActivation(MainWindow mainWindow)
     {
-        var found = IntPtr.Zero;
-        EnumWindows((hWnd, _) =>
+        EventWaitHandle? signal = null;
+        try
         {
-            if (!IsWindowVisible(hWnd)) return true;
-            var sb = new System.Text.StringBuilder(512);
-            if (GetWindowText(hWnd, sb, sb.Capacity) <= 0) return true;
-            if (!sb.ToString().StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) return true;
-            found = hWnd;
-            return false; // 命中即停
-        }, IntPtr.Zero);
-        return found;
+            signal = new EventWaitHandle(false, EventResetMode.AutoReset, ActivationEventName);
+            var closed = false;
+            var wait = ThreadPool.RegisterWaitForSingleObject(signal, (_, _) =>
+                mainWindow.Dispatcher.InvokeAsync(() =>
+                {
+                    if (!closed) mainWindow.RestoreFromTray();
+                }), null, Timeout.Infinite, executeOnlyOnce: false);
+            mainWindow.Closed += (_, _) =>
+            {
+                // 注销前已经投递的回调也不能再 Show 已关闭的窗口。
+                closed = true;
+                wait.Unregister(null!);
+                signal.Dispose();
+            };
+        }
+        catch (Exception ex)
+        {
+            signal?.Dispose();
+            LogService.Exception(L.Get("LogCat_System"), ex);
+        }
     }
 
     protected override void OnExit(ExitEventArgs e)

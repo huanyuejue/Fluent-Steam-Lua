@@ -6,7 +6,6 @@ using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media.Imaging;
-using System.Windows.Threading;
 using SteamLuaManager.Services;
 
 namespace SteamLuaManager.Controls;
@@ -36,11 +35,12 @@ public class AsyncImage : Image
 
     private static readonly ConcurrentDictionary<string, BitmapImage> Cache = new();
     private static readonly ConcurrentQueue<string> CacheOrder = new();
+    private static readonly object CacheLock = new();
     private static readonly SemaphoreSlim Throttle = new(4);
     private const int MaxCacheCount = 600;
     private const int TrimBatchSize = 150;
 
-    private string _pendingUrl = "";
+    private int _sourceVersion;
     private bool _started;
 
     public static readonly DependencyProperty SourceUrlProperty = DependencyProperty.Register(
@@ -65,30 +65,17 @@ public class AsyncImage : Image
     private static void OnSourceUrlChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
     {
         var image = (AsyncImage)d;
-        // URL 变化（如列表重排后容器复用）时允许重新加载
+        // 清除旧图并作废上次加载，即使刷新后复用相同的文件路径。
         image._started = false;
-        image._pendingUrl = e.NewValue as string ?? "";
-        if (image.DeferLoading)
-        {
-            image.Source = null;
-            return;
-        }
+        image._sourceVersion++;
+        image.Source = null;
+        if (image.DeferLoading) return;
 
         // XAML 按声明顺序应用属性：SourceUrl 可能先于 DeferLoading 设置，
         // 延迟一个调度周期确认属性全部应用后再决定是否立即加载。
-        // 注意：本回调先于 BeginLoad 执行，若 BeginLoad 已触发（缓存命中/下载中），
-        // 不能再清空 Source，否则会覆盖刚设置好的封面（刷新后必现的竞态）。
         _ = image.Dispatcher.InvokeAsync(() =>
         {
-            if (image.DeferLoading)
-            {
-                if (!image._started)
-                {
-                    image.Source = null;
-                }
-                return;
-            }
-            image.BeginLoad();
+            if (!image.DeferLoading) image.BeginLoad();
         });
     }
 
@@ -97,41 +84,37 @@ public class AsyncImage : Image
         if (_started) return;
         _started = true;
 
-        var url = _pendingUrl;
+        var url = SourceUrl;
         if (string.IsNullOrEmpty(url)) return;
 
-        if (Cache.TryGetValue(url, out var cached))
+        _ = LoadCoreAsync(url, _sourceVersion);
+    }
+
+    private static bool IsLocalFile(string candidate) =>
+        candidate.StartsWith("file:", StringComparison.OrdinalIgnoreCase) || !candidate.Contains("://");
+
+    private async Task LoadCoreAsync(string url, int version)
+    {
+        var urls = url.Split('|', StringSplitOptions.RemoveEmptyEntries);
+        // 本地封面可能被同名替换，含本地候选的链不能只按 URL 复用旧图。
+        var cacheable = !Array.Exists(urls, IsLocalFile);
+        if (cacheable && Cache.TryGetValue(url, out var cached))
         {
-            CacheOrder.Enqueue(url);
             Source = cached;
             return;
         }
 
-        var dispatcher = Dispatcher;
-        _ = LoadCoreAsync(url, dispatcher, this);
-    }
-
-    private static async Task LoadCoreAsync(string url, Dispatcher dispatcher, AsyncImage image)
-    {
-        var urls = url.Split('|', StringSplitOptions.RemoveEmptyEntries);
         BitmapImage? bitmap = null;
 
         await Throttle.WaitAsync();
         try
         {
+            if (_sourceVersion != version) return;
             foreach (var candidate in urls)
             {
-                if (candidate.StartsWith("file:", StringComparison.OrdinalIgnoreCase))
+                if (IsLocalFile(candidate))
                 {
-                    bitmap = TryLoadLocalFile(candidate);
-                    if (bitmap != null) break;
-                    continue;
-                }
-                // 主页直接绑定本地封面路径（无 file:// 前缀）：后台读盘解码，不占 UI 线程
-                if (!candidate.Contains("://") && File.Exists(candidate))
-                {
-                    try { bitmap = TryLoadLocalFile(new Uri(candidate).AbsoluteUri); }
-                    catch { bitmap = null; }
+                    bitmap = await Task.Run(() => TryLoadLocalFile(candidate)).ConfigureAwait(false);
                     if (bitmap != null) break;
                     continue;
                 }
@@ -179,22 +162,29 @@ public class AsyncImage : Image
             return;
         }
 
-        // 满额淘汰最先加入的一批，避免 Clear() 式悬崖导致可见项集中重解码；
-        // 并发重复淘汰最多多删一批，有界自愈
-        if (Cache.Count >= MaxCacheCount)
+        void Publish()
         {
+            // 同一 URL 也可能已经重新绑定，过期结果不能写入共享缓存。
+            if (_sourceVersion != version) return;
+            if (cacheable) AddToCache(url, bitmap);
+            Source = bitmap;
+        }
+
+        if (Dispatcher.CheckAccess()) Publish();
+        else await Dispatcher.InvokeAsync(Publish);
+    }
+
+    private static void AddToCache(string url, BitmapImage bitmap)
+    {
+        // 多个 UI 线程可能共享缓存，插入、入队和批量淘汰必须一起执行。
+        lock (CacheLock)
+        {
+            if (!Cache.TryAdd(url, bitmap)) return;
+            CacheOrder.Enqueue(url);
+            if (Cache.Count <= MaxCacheCount) return;
             for (var i = 0; i < TrimBatchSize && CacheOrder.TryDequeue(out var oldKey); i++)
                 Cache.TryRemove(oldKey, out _);
         }
-        Cache[url] = bitmap;
-        CacheOrder.Enqueue(url);
-        await dispatcher.InvokeAsync(() =>
-        {
-            if (image.SourceUrl == url)
-            {
-                image.Source = bitmap;
-            }
-        });
     }
 
     private static BitmapImage? CreateBitmap(byte[] bytes)

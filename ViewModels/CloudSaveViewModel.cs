@@ -1032,7 +1032,7 @@ public partial class CloudSaveViewModel : ObservableObject, IDisposable
             if (IsCloudDllOutdated)
                 LogService.Warn(L.Get("LogCat_Cloud"), L.Get("Cloud_LogDllUpdateUnchanged"));
             else
-                LogService.Info(L.Get("LogCat_Cloud"), L.Get("Cloud_LogDllUpdated"));
+                LogService.Info(L.Get("LogCat_Cloud"), StatusMessage);
         }
         catch (Exception ex)
         {
