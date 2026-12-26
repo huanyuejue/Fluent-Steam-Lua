@@ -1232,6 +1232,18 @@
   "Cloud_LogDllUpdated": "Cloud-save DLL updated to {0}",
   "Cloud_LogDllUpdateUnchanged": "Cloud-save DLL still differs after update; it may be locked by Steam",
   "Cloud_LogDllDeployFailed": "Failed to deploy cloud-save DLL: {0}",
+  "Cloud_DllUpdatePromptTitle": "Cloud save redirection module has a new version",
+  "Cloud_DllUpdatePromptBody": "The local cloud_redirect.dll ({0}) does not match the version bundled with this app ({1}); the app ships a newer one.\n\nUpdate it now? Close Steam first, otherwise the file is in use and overwriting will fail.",
+  "Cloud_DllUpdatePromptAccept": "Update now",
+  "Cloud_DllUpdatePromptLater": "Not now",
+  "Cloud_DllUpdateDoneTitle": "Update complete",
+  "Cloud_DllUpdateDoneBody": "The cloud save redirection module was updated to {0}. It takes effect when Steam starts.",
+  "Cloud_DllUpdateFailedTitle": "Update failed",
+  "Cloud_DllUpdateFailedBody": "Could not update the cloud save redirection module: {0}\nAfter closing Steam, retry from the Cloud Save Redirection page via \"Update DLL\".",
+  "Cloud_DllVersionUnknown": "unknown version",
+  "Cloud_LogDllUpdateFound": "Startup found a newer cloud save DLL: local {0}, bundled {1}",
+  "Cloud_LogDllUpdateNotNewer": "Startup found cloud save DLL mismatch but bundled is not newer, skipping prompt: local {0}, bundled {1}",
+  "Cloud_LogDllUpdateDeferred": "User deferred cloud save DLL update",
   "Cloud_WriteRedirectCfgFailed": "Failed to write redirect config: {0}",
   "Cloud_ProviderLocal": "Local Folder",
   "Cloud_ProviderS3": "S3-compatible Storage",
@@ -2407,5 +2419,6 @@
   "Cloud_VcRuntimeInstalled": "Microsoft Visual C++ Runtime is installed ({0})",
   "Cloud_VcRuntimeInstall": "Download and install",
   "Cloud_VcRuntimeOpenFailed": "Could not open the VC++ Runtime download link: {0}",
-  "Cloud_LogVcRuntimeOpenFailed": "Failed to open the VC++ Runtime download link: {0}"
+  "Cloud_LogVcRuntimeOpenFailed": "Failed to open the VC++ Runtime download link: {0}",
+  "Cloud_LogDllStartupCheckFailed": "Startup cloud save DLL update check failed: {0}"
 }

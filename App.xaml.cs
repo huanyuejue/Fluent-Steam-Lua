@@ -237,6 +237,10 @@ public partial class App : Application
         if (settings.StorePageImportEnabled)
             _ = StartBridgeOnStartupAsync(mainWindow);
 
+        // 云存档重定向开着时，启动比对已部署的 cloud_redirect.dll 与包内内嵌版本，
+        // 包内带了新版就提示覆盖（Steam 会占用 DLL，必须先关闭）
+        _ = CheckCloudRedirectDllOnStartupAsync(mainWindow);
+
         _ = Task.Run(async () =>
         {
             try
@@ -412,6 +416,78 @@ public partial class App : Application
         catch (Exception ex)
         {
             LogService.Warn(L.Get("LogCat_System"), L.Get("Bridge_LogStartupError", ex.Message));
+        }
+    }
+
+    /// <summary>启动时检查云存档重定向 DLL：只在开关打开时比对，包内版本更新就提示覆盖。</summary>
+    private static async Task CheckCloudRedirectDllOnStartupAsync(Window owner)
+    {
+        if (ServiceProvider == null) return;
+        try
+        {
+            // 等主窗口首帧落定，避免确认弹窗抢在窗口之前创建
+            await Task.Delay(1800);
+
+            var cloudService = ServiceProvider.GetRequiredService<ICloudRedirectService>();
+            var status = await cloudService.RefreshStatusAsync();
+            // 开关关闭不检查：此时 DLL 用不用得上都无所谓，别拿更新打扰用户
+            if (!status.CloudEnabled) return;
+
+            var check = cloudService.CheckDeployedDll();
+            if (check.State != CloudDllState.Outdated) return;
+
+            var localVersion = CloudRedirectService.TryReadDllVersion(check.TargetPath);
+            if (!CloudRedirectService.IsBundledVersionNewer(check.BundledVersion, localVersion))
+            {
+                LogService.Info(L.Get("LogCat_Cloud"), L.Get("Cloud_LogDllUpdateNotNewer", localVersion ?? "-", check.BundledVersion));
+                return;
+            }
+
+            LogService.Info(L.Get("LogCat_Cloud"), L.Get("Cloud_LogDllUpdateFound", localVersion ?? "-", check.BundledVersion));
+            var dialogService = ServiceProvider.GetRequiredService<IDialogService>();
+            // 弹窗里的本地版本跟包内标签统一成 v 前缀
+            var localDisplay = string.IsNullOrEmpty(localVersion)
+                ? L.Get("Cloud_DllVersionUnknown")
+                : localVersion.StartsWith("v", StringComparison.OrdinalIgnoreCase) ? localVersion : "v" + localVersion;
+            var accepted = await await owner.Dispatcher.InvokeAsync(() => dialogService.ShowConfirmAsync(
+                L.Get("Cloud_DllUpdatePromptTitle"),
+                L.Get("Cloud_DllUpdatePromptBody", localDisplay, check.BundledVersion),
+                L.Get("Cloud_DllUpdatePromptAccept"),
+                L.Get("Cloud_DllUpdatePromptLater")));
+            if (!accepted)
+            {
+                LogService.Info(L.Get("LogCat_Cloud"), L.Get("Cloud_LogDllUpdateDeferred"));
+                return;
+            }
+
+            try
+            {
+                await Task.Run(() => cloudService.DeployDllOnly());
+                var after = cloudService.CheckDeployedDll();
+                if (after.State == CloudDllState.UpToDate)
+                {
+                    LogService.Info(L.Get("LogCat_Cloud"), L.Get("Cloud_LogDllUpdated", check.BundledVersion));
+                    await await owner.Dispatcher.InvokeAsync(() => dialogService.ShowAlertAsync(
+                        L.Get("Cloud_DllUpdateDoneTitle"),
+                        L.Get("Cloud_DllUpdateDoneBody", check.BundledVersion)));
+                }
+                else
+                {
+                    LogService.Warn(L.Get("LogCat_Cloud"), L.Get("Cloud_LogDllUpdateUnchanged"));
+                    await await owner.Dispatcher.InvokeAsync(() => dialogService.ShowAlertAsync(
+                        L.Get("Cloud_DllUpdateFailedTitle"), L.Get("Cloud_DllUpdateFailed")));
+                }
+            }
+            catch (Exception ex)
+            {
+                LogService.Warn(L.Get("LogCat_Cloud"), L.Get("Cloud_LogDllDeployFailed", ex.Message));
+                await await owner.Dispatcher.InvokeAsync(() => dialogService.ShowAlertAsync(
+                    L.Get("Cloud_DllUpdateFailedTitle"), L.Get("Cloud_DllUpdateFailedBody", ex.Message)));
+            }
+        }
+        catch (Exception ex)
+        {
+            LogService.Warn(L.Get("LogCat_Cloud"), L.Get("Cloud_LogDllStartupCheckFailed", ex.Message));
         }
     }
 

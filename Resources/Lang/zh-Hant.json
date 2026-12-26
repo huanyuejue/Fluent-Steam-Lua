@@ -1232,6 +1232,18 @@
   "Cloud_LogDllUpdated": "雲存檔 DLL 已更新到 {0}",
   "Cloud_LogDllUpdateUnchanged": "雲存檔 DLL 更新後版本仍不一致，可能被 Steam 佔用",
   "Cloud_LogDllDeployFailed": "部署雲存檔 DLL 失敗: {0}",
+  "Cloud_DllUpdatePromptTitle": "雲存檔重定向依賴模塊有新版本",
+  "Cloud_DllUpdatePromptBody": "檢測到本地 cloud_redirect.dll（{0}）與軟件包內嵌的版本（{1}）不一致，軟件包內已附帶新版本。\n\n是否立即更新覆蓋？更新前請先關閉 Steam，否則文件被佔用會導致更新失敗。",
+  "Cloud_DllUpdatePromptAccept": "立即更新",
+  "Cloud_DllUpdatePromptLater": "暫不更新",
+  "Cloud_DllUpdateDoneTitle": "更新完成",
+  "Cloud_DllUpdateDoneBody": "雲存檔重定向依賴模塊已更新到 {0}，啟動 Steam 後生效。",
+  "Cloud_DllUpdateFailedTitle": "更新失敗",
+  "Cloud_DllUpdateFailedBody": "未能更新雲存檔重定向依賴模組：{0}\n關閉 Steam 後，可到雲存檔重定向頁面點擊「更新 DLL」重試。",
+  "Cloud_DllVersionUnknown": "未知版本",
+  "Cloud_LogDllUpdateFound": "啟動檢測到雲存檔 DLL 有新版本：本地 {0}，包內 {1}",
+  "Cloud_LogDllUpdateNotNewer": "啟動檢測到雲存檔 DLL 不一致，但包內版本不比本地新，跳過提示：本地 {0}，包內 {1}",
+  "Cloud_LogDllUpdateDeferred": "用戶暫緩更新雲存檔 DLL",
   "Cloud_WriteRedirectCfgFailed": "寫入重定向配置失敗：{0}",
   "Cloud_ProviderLocal": "本地目錄",
   "Cloud_ProviderS3": "S3 兼容存儲",
@@ -2407,5 +2419,6 @@
   "Cloud_VcRuntimeInstalled": "已安裝 Microsoft Visual C++ 運行庫（{0}）",
   "Cloud_VcRuntimeInstall": "下載並安裝",
   "Cloud_VcRuntimeOpenFailed": "無法打開 VC++ 運行庫下載鏈接：{0}",
-  "Cloud_LogVcRuntimeOpenFailed": "打開 VC++ 運行庫下載鏈接失敗: {0}"
+  "Cloud_LogVcRuntimeOpenFailed": "打開 VC++ 運行庫下載鏈接失敗: {0}",
+  "Cloud_LogDllStartupCheckFailed": "啟動檢查雲存檔 DLL 更新失敗: {0}"
 }

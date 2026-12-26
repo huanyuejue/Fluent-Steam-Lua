@@ -451,6 +451,40 @@ public class CloudRedirectService : ICloudRedirectService
         }
     }
 
+    // 已部署 DLL 自带的版本号：DLL 没有版本资源，版本只写在它的构建日志字符串里
+    // （"=== CloudRedirect loaded ... [BUILD:x.y.z] ==="）。按这个标记读出来，
+    // 读不到返回 null，调用方按“本地版本未知”处理
+    public static string? TryReadDllVersion(string path)
+    {
+        try
+        {
+            if (string.IsNullOrEmpty(path) || !File.Exists(path)) return null;
+            var bytes = File.ReadAllBytes(path).AsSpan();
+            var marker = System.Text.Encoding.ASCII.GetBytes("[BUILD:");
+            var index = bytes.IndexOf(marker);
+            if (index < 0) return null;
+            var rest = bytes[(index + marker.Length)..];
+            var close = rest.IndexOf((byte)']');
+            if (close <= 0 || close > 32) return null;
+            var text = System.Text.Encoding.ASCII.GetString(rest[..close]).Trim();
+            return text.Length > 0 ? text : null;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    // 包内版本是否比本地已部署的新。本地读不出版本号（旧 DLL 没有这串标记）时按“需要更新”处理：
+    // 能走到这里说明内容哈希已经不一致，通常就是包内带了新版
+    public static bool IsBundledVersionNewer(string bundledVersion, string? localVersion)
+    {
+        var bundled = ParseTagVersion(bundledVersion);
+        if (bundled == null) return false;
+        var local = ParseTagVersion(localVersion);
+        return local == null || bundled > local;
+    }
+
     public void DeployDllOnly()
     {
         var steampath = ResolveSteamPath();
@@ -582,13 +616,18 @@ public class CloudRedirectService : ICloudRedirectService
         return options.AsReadOnly();
     }
 
-    private static bool BundledDllSupportsSteam760()
+    private static bool BundledDllSupportsSteam760() =>
+        ParseTagVersion(CloudRedirectInfo.BundledVersion) is { } version && version >= new Version(2, 7, 0);
+
+    // 版本标签可能带 v 前缀或预发布/构建后缀（v2.7.0、2.7.0-rc1），统一去掉后再比
+    private static Version? ParseTagVersion(string? text)
     {
-        var version = CloudRedirectInfo.BundledVersion.Trim();
+        if (string.IsNullOrWhiteSpace(text)) return null;
+        var version = text.Trim();
         if (version.StartsWith("v", StringComparison.OrdinalIgnoreCase)) version = version[1..];
         var suffix = version.IndexOfAny(new[] { '-', '+' });
         if (suffix >= 0) version = version[..suffix];
-        return Version.TryParse(version, out var parsed) && parsed >= new Version(2, 7, 0);
+        return Version.TryParse(version, out var parsed) ? parsed : null;
     }
 
     private static bool IsKnownProvider(string? id)
