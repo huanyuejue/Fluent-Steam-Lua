@@ -5,7 +5,7 @@ namespace SteamLuaManager.Services;
 /// </summary>
 public interface ISteamAppInfoService
 {
-    /// <summary>用 access token 查询 appinfo 完整 depots 与 DLC 列表。token 无效或超时返回 null。</summary>
+    /// <summary>用 access token 查询 appinfo 完整 depots 与 DLC 列表；传 0 按公开 app 查询。token 无效或超时返回 null。</summary>
     Task<AppInfoQueryResult?> QueryFullAppInfoAsync(int appId, ulong accessToken, CancellationToken ct = default);
 }
 

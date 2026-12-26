@@ -1,6 +1,8 @@
 using System.IO;
 using System.Net.Http;
+using System.Net.Sockets;
 using System.Runtime;
+using System.Security.Authentication;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -273,12 +275,29 @@ public class SteamDepotService : ISteamDepotService
         try
         {
             var url = $"https://api.steamcmd.net/v1/info/{appId}";
-            var response = await _httpClientProvider.SendWithProxyRetryAsync(
-                $"steam-depot-{_currentSource}",
-                TimeSpan.FromSeconds(timeoutSeconds),
-                client => client.GetStringAsync(url, ct),
-                HttpHeaderHelper.ConfigureBrowser,
-                maxAttempts);
+            string response;
+            try
+            {
+                response = await _httpClientProvider.SendWithProxyRetryAsync(
+                    $"steam-depot-{_currentSource}",
+                    TimeSpan.FromSeconds(timeoutSeconds),
+                    client => client.GetStringAsync(url, ct),
+                    HttpHeaderHelper.ConfigureBrowser,
+                    maxAttempts);
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception ex) when (IsConnectionFailure(ex))
+            {
+                // 接口请求在 TLS 握手/连接阶段失败（域名直连被重置或代理线路不稳定）时，
+                // 换 Steam 协议再查一次：它连的是 Steam 服务器，和这个 HTTP 域名不是同一条路
+                var fallback = await QueryBySteamKitAsync(appId, ct);
+                if (fallback != null) return fallback;
+                ct.ThrowIfCancellationRequested();
+                throw;
+            }
             using var doc = JsonDocument.Parse(response);
 
             if (!doc.RootElement.TryGetProperty("data", out var data)) return null;
@@ -376,16 +395,7 @@ public class SteamDepotService : ISteamDepotService
                     var full = await _appInfoService.QueryFullAppInfoAsync(appId, token, ct);
                     if (full != null)
                     {
-                        result.AppName = string.IsNullOrEmpty(result.AppName) ? full.AppName : result.AppName;
-                        foreach (var depotId in full.DepotIds)
-                            result.GameDepots.Add(new DepotKeyInfo
-                            {
-                                DepotId = depotId,
-                                ManifestId = full.DepotManifests.GetValueOrDefault(depotId, "")
-                            });
-                        foreach (var dlcId in full.DlcAppIds)
-                            if (!result.DlcAppIds.Contains(dlcId))
-                                result.DlcAppIds.Add(dlcId);
+                        ApplySteamKitAppInfo(result, full);
                         LogService.Info(L.Get("LogCat_Home"), L.Get("Depot_FallbackResult", appId, full.DepotIds.Count, full.DepotManifests.Count, full.DlcAppIds.Count));
                     }
                     else
@@ -402,20 +412,7 @@ public class SteamDepotService : ISteamDepotService
             // listofdlc 到上限说明被截断：只给主游戏去 Steam 商店目录分页补全，
             // 单独查 DLC 时 common.type 不是 game，不会走到这里
             if (isGame && result.DlcAppIds.Count >= PicsDlcListLimit)
-            {
-                var (storeDlcIds, storeDlcError) = await QueryStoreDlcAppIdsAsync(appId, ct);
-                result.StoreDlcError = storeDlcError;
-                var added = 0;
-                var seen = new HashSet<int>(result.DlcAppIds);
-                foreach (var dlcId in storeDlcIds)
-                    if (seen.Add(dlcId))
-                    {
-                        result.DlcAppIds.Add(dlcId);
-                        added++;
-                    }
-                if (added > 0)
-                    LogService.Info(L.Get("LogCat_Home"), L.Get("Depot_StoreDlcAdded", added, appId));
-            }
+                await SupplementStoreDlcAsync(result, appId, ct);
 
             return result;
         }
@@ -433,6 +430,84 @@ public class SteamDepotService : ISteamDepotService
         {
             throw new InvalidOperationException(L.Get("Depot_QueryFailed", appId, ex.Message), ex);
         }
+    }
+
+    // 把 SteamKit2 的 appinfo 结果并进 DepotQueryResult：空仓库兜底与接口连接失败兜底共用
+    private static void ApplySteamKitAppInfo(DepotQueryResult result, AppInfoQueryResult full)
+    {
+        if (string.IsNullOrEmpty(result.AppName)) result.AppName = full.AppName;
+        foreach (var depotId in full.DepotIds)
+            result.GameDepots.Add(new DepotKeyInfo
+            {
+                DepotId = depotId,
+                ManifestId = full.DepotManifests.GetValueOrDefault(depotId, "")
+            });
+        foreach (var dlcId in full.DlcAppIds)
+            if (!result.DlcAppIds.Contains(dlcId))
+                result.DlcAppIds.Add(dlcId);
+    }
+
+    // listofdlc 到上限说明被截断：去 Steam 商店目录分页补全 DLC
+    private async Task SupplementStoreDlcAsync(DepotQueryResult result, int appId, CancellationToken ct)
+    {
+        var (storeDlcIds, storeDlcError) = await QueryStoreDlcAppIdsAsync(appId, ct);
+        result.StoreDlcError = storeDlcError;
+        var added = 0;
+        var seen = new HashSet<int>(result.DlcAppIds);
+        foreach (var dlcId in storeDlcIds)
+            if (seen.Add(dlcId))
+            {
+                result.DlcAppIds.Add(dlcId);
+                added++;
+            }
+        if (added > 0)
+            LogService.Info(L.Get("LogCat_Home"), L.Get("Depot_StoreDlcAdded", added, appId));
+    }
+
+    // HTTP 查询接口在连接阶段失败时走 Steam 协议兜底：本地有 token 就带上，没有就按公开 app 查。
+    // 接口正常返回但仓库为空仍走 QueryAppAsync 里原有的空仓库兜底，不在这里处理
+    private async Task<DepotQueryResult?> QueryBySteamKitAsync(int appId, CancellationToken ct)
+    {
+        try
+        {
+            var token = await LoadLocalAppTokenAsync(appId, ct);
+            LogService.Info(L.Get("LogCat_Home"), L.Get("Depot_HttpFallback", appId));
+            var full = await _appInfoService.QueryFullAppInfoAsync(appId, token, ct);
+            ct.ThrowIfCancellationRequested();
+            if (full == null)
+            {
+                LogService.Warn(L.Get("LogCat_Home"), L.Get("Depot_FallbackNull", appId));
+                return null;
+            }
+
+            var result = new DepotQueryResult { AppId = appId, UsedSteamKitFallback = true };
+            ApplySteamKitAppInfo(result, full);
+            LogService.Info(L.Get("LogCat_Home"), L.Get("Depot_FallbackResult", appId, result.GameDepots.Count, full.DepotManifests.Count, result.DlcAppIds.Count));
+            // PICS 的 listofdlc 同样会被截断；拿不到 common.type，按 DLC 数量到上限触发商店补全
+            if (result.DlcAppIds.Count >= PicsDlcListLimit)
+                await SupplementStoreDlcAsync(result, appId, ct);
+            return result;
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            LogService.Warn(L.Get("LogCat_Home"), L.Get("Depot_HttpFallbackFailed", appId, ex.Message));
+            return null;
+        }
+    }
+
+    // 连接级失败：TLS 握手失败、连接被重置/拒绝等；超时不算——超时仍走原有的超时重试提示，
+    // 避免批量 DLC 查询失败时每条都再等一轮 SteamKit 登录
+    private static bool IsConnectionFailure(Exception ex)
+    {
+        for (var e = ex; e != null; e = e.InnerException)
+        {
+            if (e is SocketException or IOException or AuthenticationException) return true;
+        }
+        return ex is HttpRequestException { StatusCode: null };
     }
 
     // 返回商店分页给出的 DLC 列表和失败原因；中途失败时保留下来的部分也带回去

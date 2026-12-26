@@ -926,6 +926,18 @@ public partial class ScriptDownloadViewModel : ObservableObject, IDisposable
         }
     }
 
+    // 查询失败消息把异常链里层的原因也带上：HttpRequestException 的外层消息只说“看内层异常”，
+    // 真正的原因（证书校验失败、连接被重置）在最内层
+    private static string DescribeQueryError(Exception ex)
+    {
+        var outer = ex.InnerException?.Message;
+        if (string.IsNullOrWhiteSpace(outer)) outer = ex.Message;
+        var deepest = ex;
+        while (deepest.InnerException != null) deepest = deepest.InnerException;
+        if (string.IsNullOrWhiteSpace(deepest.Message) || deepest.Message == outer) return outer;
+        return $"{outer} → {deepest.Message}";
+    }
+
     // 主仓库为空时的成因区分提示：未发售 / 暂无数据 / 查询失败（查询失败返回 null）
     private async Task<string> GetEmptyDepotsReasonAsync(int appId)
     {
@@ -968,7 +980,7 @@ public partial class ScriptDownloadViewModel : ObservableObject, IDisposable
             }
             catch (Exception ex2)
             {
-                AddLog(L.Get("Ruku_QueryFailedLog", ex2.InnerException?.Message ?? ex2.Message));
+                AddLog(L.Get("Ruku_QueryFailedLog", DescribeQueryError(ex2)));
                 StatusMessage = L.Get("Ruku_QueryFailedStatus");
                 return;
             }
@@ -981,7 +993,7 @@ public partial class ScriptDownloadViewModel : ObservableObject, IDisposable
         }
         catch (Exception ex)
         {
-            AddLog(L.Get("Ruku_QueryErrorLog", ex.InnerException?.Message ?? ex.Message));
+            AddLog(L.Get("Ruku_QueryErrorLog", DescribeQueryError(ex)));
             StatusMessage = L.Get("Ruku_QueryFailedStatus");
             return;
         }
@@ -993,6 +1005,7 @@ public partial class ScriptDownloadViewModel : ObservableObject, IDisposable
             StatusMessage = L.Get("Ruku_QueryFailedStatus");
             return;
         }
+        if (queryResult.UsedSteamKitFallback) AddLog(L.Get("Ruku_QueryFallbackUsed"));
         AddLog(L.Get("Ruku_QueryDoneLog", queryResult.AppName));
         AddLog(L.Get("Ruku_MainDepots", queryResult.GameDepots.Count));
         AddLog(L.Get("Ruku_TotalDlc", queryResult.DlcAppIds.Count));

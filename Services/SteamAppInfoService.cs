@@ -177,7 +177,7 @@ public sealed class SteamAppInfoService : ISteamAppInfoService, IDisposable
 
     public async Task<AppInfoQueryResult?> QueryFullAppInfoAsync(int appId, ulong accessToken, CancellationToken ct = default)
     {
-        if (accessToken == 0) return null;
+        // accessToken 传 0 按公开 app 查询：多数游戏不需要 token，本地 token 表没有条目时靠它兜底
         if (!await EnsureLoggedOnAsync(ct).ConfigureAwait(false)) return null;
 
         var req = new SteamApps.PICSRequest((uint)appId, accessToken);

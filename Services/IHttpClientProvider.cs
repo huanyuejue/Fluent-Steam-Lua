@@ -59,7 +59,17 @@ public sealed class HttpClientProvider : IHttpClientProvider, IDisposable
         }
     }
 
-    public async Task<T> SendWithProxyRetryAsync<T>(string name, TimeSpan timeout, Func<HttpClient, Task<T>> sendAsync, Action<HttpClient>? configure = null, int maxAttempts = 3)
+    public Task<T> SendWithProxyRetryAsync<T>(string name, TimeSpan timeout, Func<HttpClient, Task<T>> sendAsync, Action<HttpClient>? configure = null, int maxAttempts = 3)
+        => SendWithProxyRetryCoreAsync(name, timeout, sendAsync, configure, maxAttempts);
+
+    public Task SendWithProxyRetryAsync(string name, TimeSpan timeout, Func<HttpClient, Task> sendAsync, Action<HttpClient>? configure = null, int maxAttempts = 3)
+        => SendWithProxyRetryCoreAsync(name, timeout, async client =>
+        {
+            await sendAsync(client);
+            return true;
+        }, configure, maxAttempts);
+
+    private async Task<T> SendWithProxyRetryCoreAsync<T>(string name, TimeSpan timeout, Func<HttpClient, Task<T>> sendAsync, Action<HttpClient>? configure, int maxAttempts)
     {
         // 最多尝试 maxAttempts 次：并发下旧实例被废弃是常态，靠“仅当字典仍持有才废弃”收敛，
         // 孤儿连接上的在飞请求不受影响；批量查询传 1，失败即回调用方降级，不多耗
@@ -75,31 +85,15 @@ public sealed class HttpClientProvider : IHttpClientProvider, IDisposable
             {
                 lastError = ex;
                 InvalidateIfCurrent(name, timeout, client);
-                // 连接级失败（代理挂了/梯子刚切换）时不等 TTL，直接刷新快照让下次重试读到新代理
+                // 连接级失败（代理挂了/梯子刚切换/TLS 被重置）时不等 TTL，直接刷新快照让下次重试读到新代理
                 if (IsConnectionFailure(ex))
+                {
                     RefreshProxySnapshot();
-            }
-        }
-        throw lastError!;
-    }
-
-    public async Task SendWithProxyRetryAsync(string name, TimeSpan timeout, Func<HttpClient, Task> sendAsync, Action<HttpClient>? configure = null, int maxAttempts = 3)
-    {
-        Exception? lastError = null;
-        for (int attempt = 0; attempt < Math.Max(1, maxAttempts); attempt++)
-        {
-            var client = GetClient(name, timeout, configure);
-            try
-            {
-                await sendAsync(client);
-                return;
-            }
-            catch (Exception ex) when (ShouldRefreshClient(ex))
-            {
-                lastError = ex;
-                InvalidateIfCurrent(name, timeout, client);
-                if (IsConnectionFailure(ex))
-                    RefreshProxySnapshot();
+                    // 这类失败往往持续一小段时间，零间隔连试会全撞在同一个故障窗口里；
+                    // 等一会儿再换新连接，给线路或代理恢复留出时间
+                    if (attempt + 1 < Math.Max(1, maxAttempts))
+                        await Task.Delay(TimeSpan.FromMilliseconds(300 * (attempt + 1)));
+                }
             }
         }
         throw lastError!;
